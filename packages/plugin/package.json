@@ -1,0 +1,74 @@
+{
+  "name": "dsh-soma",
+  "version": "0.4.0",
+  "type": "module",
+  "description": "Body and affect simulation for DSH agents: hormones, cycle, desire, mood, bond — with a sidebar panel and data page.",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale",
+    "docs",
+    "assets",
+    "icon.svg",
+    "README.md",
+    "LICENSE",
+    "lib",
+    "runtime"
+  ],
+  "dsh": {
+    "manifestVersion": 1,
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": []
+    },
+    "compatibility": {
+      "dsh": ">=0.2.1-rc.2 <0.5.0",
+      "node": ">=22",
+      "profiles": [
+        "desktop",
+        "web"
+      ]
+    }
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "MIT",
+  "author": {
+    "name": "Lh1314-China",
+    "url": "https://github.com/Lh1314-China"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Lh1314-China/dsh-soma.git"
+  },
+  "homepage": "https://github.com/Lh1314-China/dsh-soma#readme",
+  "bugs": {
+    "url": "https://github.com/Lh1314-China/dsh-soma/issues"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "cordis-plugin",
+    "soma",
+    "body",
+    "hormones",
+    "affect",
+    "emotion",
+    "cycle",
+    "desire",
+    "companion"
+  ]
+}

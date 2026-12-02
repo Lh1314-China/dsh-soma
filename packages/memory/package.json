@@ -1,0 +1,64 @@
+{
+  "name": "dsh-affection-memory",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Affection-only memory for DSH agents: remembers emotional moments, promises and turning points, never engineering work. Opt-in, local-first.",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "locale",
+    "docs",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "manifestVersion": 1,
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "compatibility": {
+      "dsh": ">=0.2.1-rc.2 <0.5.0",
+      "node": ">=22",
+      "profiles": [
+        "desktop",
+        "web"
+      ]
+    }
+  },
+  "dependencies": {
+    "dsh-soma-core": "^0.1.0"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "MIT",
+  "author": {
+    "name": "Lh1314-China",
+    "url": "https://github.com/Lh1314-China"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Lh1314-China/dsh-soma.git"
+  },
+  "homepage": "https://github.com/Lh1314-China/dsh-soma#readme",
+  "bugs": {
+    "url": "https://github.com/Lh1314-China/dsh-soma/issues"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "cordis-plugin",
+    "memory",
+    "affection",
+    "companion",
+    "emotional-memory",
+    "local-first"
+  ]
+}

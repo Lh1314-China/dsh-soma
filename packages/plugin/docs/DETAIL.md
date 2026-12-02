@@ -1,0 +1,102 @@
+﻿# dsh-soma 插件详情
+
+## 它做什么
+
+把 `dsh-soma-core` 算出来的身体状态，翻译成一段话，注入到指定 workspace 的提示词里。另外提供左侧栏面板和数据页。
+
+它**不算数**——算数在 core 里；它也不启动任何服务。
+
+## 安装
+
+```bash
+dsh plugin add dsh-soma
+```
+
+或图形界面：Plugins → Add plugin → 选这个目录。
+
+装完插件列表里会多一行。**它默认什么都不注入**（`targets: []`）——这是有意的，见下面「配置」。
+
+## 配置
+
+```yaml
+- id: soma
+  config:
+    intervalMs: 60000            # 多久推进一拍（下限 15 秒）
+    lang: zh                     # zh / en
+    targets:                     # 空数组 = 一个字都不注入任何人
+      - workspace: 'default-workspace'   # cwd 子串匹配，不按 sessionId
+    wallpaper:
+      kind: gradient             # gradient（默认粒子）/ video / image
+      src: ''                    # video/image 用本地文件路径或 URL
+    model:
+      kind: none                 # none / image（gif·webp 动图也行）/ video（mp4·webm 循环）
+      src: ''                    # 'asset:xxx.gif' 或 http(s) URL
+      height: 220                # 立绘高度（像素）
+```
+
+**为什么必须填 targets**：提示词注入在 DSH 里是全局一节。同一个 profile 里如果只有一个 agent 还好，有两个以上时，「别人的身体跑到你身上」不是理论问题——你会莫名其妙以为自己困了。所以宁可默认不注入。
+
+## 页面
+
+左侧栏点「身体」进入。两个 Tab：
+
+**房间**
+- 循环背景（默认粒子，跟随情绪流动；可换视频/图片）
+- 好感 / 亲密圆环
+- 阶段与情绪一行
+- 底部输入框（Enter 发送、Shift+Enter 换行）
+
+**数据**
+- 周期环（五阶段 + 当前位置）
+- 激素走势（雌激素 / 孕酮 / 催乳素 / 皮质醇 / 多巴胺 / 催产素）
+- 情绪与关系（valence / 亲密 / 好感）
+
+数据每 60 秒更新一个点，页面每 10 秒轮询一次。
+
+## 给模型的工具
+
+| 工具 | 说明 |
+|---|---|
+| `soma_state` | 一行状态 + 数值 |
+| `soma_render` | 渲染成一段可读的话 |
+| `soma_event` | 结算事件（touch/hug/kiss/climax/praise/quarrel/reconcile/apology/eat/drink/sleep/wake/activity/away/return） |
+
+## HTTP 接口
+
+| 路径 | 方法 | 说明 |
+|---|---|---|
+| `/__soma/state` | GET | 完整状态 + 最近 360 个数据点 |
+| `/__soma/event` | POST | 结算一个事件 |
+| `/__soma/series` | GET | 历史数据（`?n=360`） |
+
+## 立绘 / 壁纸文件放哪
+
+浏览器不许从 http 页面读 ile://，所以本地文件要走插件自己的资源路由：
+
+1. 把文件放进 ~/.dsh/dsh-soma/assets/
+2. 配置写 src: 'asset:文件名'（只认简单文件名，不认子目录和 ..）
+
+支持的格式：png jpg jpeg gif webp svg mp4 webm。
+
+`yaml
+model:
+  kind: image          # gif 动图也走这个
+  src: 'asset:model.gif'
+  height: 260
+`
+
+## 状态文件
+
+```
+~/.dsh/dsh-soma/state.json    # 当前状态（原子写）
+~/.dsh/dsh-soma/series.json   # 历史点（最多 1440 个）
+```
+
+删掉就回到初始身体。
+
+## 边界
+
+- **它不启动身体服务**：全部本地计算。
+- **卸载插件不会删状态**：数据在 `~/.dsh/dsh-soma/`，删它才清。
+- **不是人格**：它只描述身体现在什么样，不管她是谁。
+- **不联网**：没有遥测、没有上传。

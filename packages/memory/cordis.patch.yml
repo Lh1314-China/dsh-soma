@@ -1,0 +1,14 @@
+# dsh-affection-memory bundle patch.
+#
+# enabled: false 时插件加载但什么都不记（工具仍可手动调用）。
+# 打开后自动抓情感片段 —— 工程内容会被硬过滤。
+- insert:
+    - id: affection-memory
+      name: 'dsh-affection-memory'
+      config:
+        enabled: false
+        bond:
+          affinity: 50
+          intimacy: 0.15
+          trust: 0.3
+          attachment: 0.2

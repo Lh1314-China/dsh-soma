@@ -1,0 +1,49 @@
+{
+  "name": "dsh-soma-core",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Body and affect simulation core for AI agents: hormones, cycle, desire, mood, bond. Zero dependencies, framework-agnostic.",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "node --test test/"
+  },
+  "keywords": [
+    "agent",
+    "simulation",
+    "hormones",
+    "affect",
+    "emotion",
+    "cycle",
+    "desire",
+    "dsh-plugin",
+    "deepseek-harness"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "MIT",
+  "author": {
+    "name": "Lh1314-China",
+    "url": "https://github.com/Lh1314-China"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Lh1314-China/dsh-soma.git"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.0"
+  }
+}

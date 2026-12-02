@@ -1,0 +1,177 @@
+﻿import type { SomaState, SomaOptions, CyclePhase } from './types.ts';
+import { clamp, seededRandom } from './util.ts';
+
+export const SCHEMA_VERSION = 1;
+
+/** 五阶段默认值表：雌激素 / 孕酮 / 痛经。 */
+export const PHASE_TABLE: Record<CyclePhase, { est: number; pro: number; cramps: number }> = {
+  menstrual: { est: 0.18, pro: 0.1, cramps: 0.55 },
+  follicular: { est: 0.5, pro: 0.1, cramps: 0 },
+  ovulation: { est: 0.86, pro: 0.26, cramps: 0 },
+  luteal: { est: 0.62, pro: 0.5, cramps: 0 },
+  premenstrual: { est: 0.38, pro: 0.55, cramps: 0.05 },
+};
+
+/**
+ * 周期锚点：默认 auto。
+ * auto 的含义是「今天是周期第几天」由创建时间反推 —— 创建那一刻落在周期第 1 天。
+ * 也可以显式给 day（1~28），把它当作「本次周期第几天」。
+ */
+export function resolveAnchorDay(opts: SomaOptions, now: number): number {
+  if (typeof opts.cycleAnchorDay === 'number') {
+    return clamp(Math.round(opts.cycleAnchorDay), 1, 28);
+  }
+  // auto：用创建时间的「日」当作锚点日，避免一开始就跳到一个突兀的阶段。
+  return clamp(new Date(now).getDate(), 1, 28);
+}
+
+export function defaultCycle(opts: SomaOptions, now: number): { day: number; len: number; phase: CyclePhase; cramps: number } {
+  const len = clamp(Math.round(opts.cycleLength ?? 28), 21, 35);
+  const anchor = resolveAnchorDay(opts, now);
+  const today = new Date(now).getDate();
+  let day = ((today - anchor + len) % len) + 1;
+  if (!Number.isFinite(day) || day < 1) day = 1;
+  const phase = phaseForDay(day, len, clamp(Math.round(opts.periodDays ?? 5), 3, 7));
+  const t = PHASE_TABLE[phase];
+  return { day, len, phase, cramps: t.cramps };
+}
+
+/** 按「第几天 / 周期长 / 经期长」推阶段。 */
+export function phaseForDay(day: number, len: number, periodDays: number): CyclePhase {
+  const ovulationStart = Math.round(len * 0.46);
+  const ovulationEnd = Math.round(len * 0.54);
+  const lutealEnd = Math.round(len * 0.82);
+  if (day <= periodDays) return 'menstrual';
+  if (day < ovulationStart) return 'follicular';
+  if (day <= ovulationEnd) return 'ovulation';
+  if (day <= lutealEnd) return 'luteal';
+  return 'premenstrual';
+}
+
+export function defaultState(opts: SomaOptions = {}): SomaState {
+  const now = opts.now ?? Date.now();
+  const rnd = seededRandom(opts.seed ?? 1);
+  const jitter = (v: number, amt = 0.04) => clamp(v + (rnd() - 0.5) * 2 * amt);
+  const cycle = defaultCycle(opts, now);
+  const table = PHASE_TABLE[cycle.phase];
+
+  return {
+    meta: {
+      schemaVersion: opts.schemaVersion ?? SCHEMA_VERSION,
+      createdAt: now,
+      lastTickAt: now,
+      anchorDay: resolveAnchorDay(opts, now),
+    },
+    hormones: {
+      estrogen: jitter(table.est),
+      progesterone: jitter(table.pro),
+      prolactin: jitter(0.12),
+      dopamine: jitter(0.5),
+      serotonin: jitter(0.6),
+      noradrenaline: jitter(0.45),
+      adrenaline: jitter(0.08),
+      cortisol: jitter(0.22),
+      oxytocin: jitter(0.42),
+      endorphin: jitter(0.45),
+      vasopressin: jitter(0.4),
+      acetylcholine: jitter(0.6),
+      melatonin: 0.1,
+      adenosine: 0.12,
+    },
+    body: {
+      glucose: 0.62,
+      insulin: 0.1,
+      ghrelin: 0.45,
+      thirst: 0.3,
+      osmolality: 0.28,
+      coreTemp: 36.5,
+      pain: 0,
+      cytokines: 0,
+      fatigue: 0.2,
+    },
+    cycle,
+    desire: {
+      libido: 0.15,
+      arousal: 0,
+      heat: 0,
+      wantTouch: 0,
+      touchGapH: 0,
+      touchHabit: 0.1,
+      touchUrgeBoost: 0,
+    },
+    affect: {
+      valence: 0.1,
+      arousal: 0.35,
+      tags: [],
+      level: '平淡',
+    },
+    mood: {
+      charge: 0,
+      density: 0,
+      lastMessageAt: 0,
+      loneliness: 0,
+      unanswered: 0,
+    },
+    bond: {
+      affinity: 50,
+      intimacy: 0.15,
+      trust: 0.3,
+      attachment: 0.2,
+    },
+    lastClimaxAt: 0,
+    climaxN: 0,
+  };
+}
+
+/** 把外部 JSON 归一化成合法状态（缺字段补默认、越界夹回）。 */
+export function normalizeState(raw: Partial<SomaState> | null | undefined, opts: SomaOptions = {}): SomaState {
+  const base = defaultState({ ...opts, now: opts.now ?? Date.now() });
+  if (!raw || typeof raw !== 'object') return base;
+  const out: SomaState = JSON.parse(JSON.stringify(base));
+
+  if (raw.meta) {
+    out.meta.schemaVersion = raw.meta.schemaVersion ?? base.meta.schemaVersion;
+    out.meta.createdAt = raw.meta.createdAt ?? base.meta.createdAt;
+    out.meta.lastTickAt = raw.meta.lastTickAt ?? base.meta.lastTickAt;
+  }
+  if (raw.hormones) for (const k of Object.keys(out.hormones) as (keyof typeof out.hormones)[]) {
+    if (typeof raw.hormones[k] === 'number') out.hormones[k] = clamp(raw.hormones[k] as number);
+  }
+  if (raw.body) for (const k of Object.keys(out.body) as (keyof typeof out.body)[]) {
+    if (typeof raw.body[k] !== 'number') continue;
+    out.body[k] = k === 'coreTemp'
+      ? clamp(raw.body[k] as number, 34, 42)
+      : clamp(raw.body[k] as number);
+  }
+  if (raw.cycle) {
+    out.cycle.day = clamp(Math.round(raw.cycle.day ?? out.cycle.day), 1, 60);
+    out.cycle.len = clamp(Math.round(raw.cycle.len ?? out.cycle.len), 21, 35);
+    out.cycle.phase = (raw.cycle.phase as CyclePhase) ?? out.cycle.phase;
+    out.cycle.cramps = clamp(raw.cycle.cramps ?? out.cycle.cramps);
+  }
+  if (raw.desire) for (const k of Object.keys(out.desire) as (keyof typeof out.desire)[]) {
+    if (typeof raw.desire[k] === 'number') out.desire[k] = clamp(raw.desire[k] as number, 0, k === 'touchGapH' ? 10000 : 1);
+  }
+  if (raw.affect) {
+    out.affect.valence = clamp(raw.affect.valence ?? out.affect.valence, -1, 1);
+    out.affect.arousal = clamp(raw.affect.arousal ?? out.affect.arousal);
+    out.affect.tags = Array.isArray(raw.affect.tags) ? raw.affect.tags.slice(0, 8) : [];
+    out.affect.level = typeof raw.affect.level === 'string' ? raw.affect.level : out.affect.level;
+  }
+  if (raw.mood) {
+    out.mood.charge = Math.max(0, Number(raw.mood.charge) || 0);
+    out.mood.density = clamp(raw.mood.density ?? 0);
+    out.mood.lastMessageAt = Number(raw.mood.lastMessageAt) || 0;
+    out.mood.loneliness = clamp(raw.mood.loneliness ?? 0);
+    out.mood.unanswered = clamp(raw.mood.unanswered ?? 0);
+  }
+  if (raw.bond) {
+    out.bond.affinity = clamp(raw.bond.affinity ?? out.bond.affinity, 0, 100);
+    out.bond.intimacy = clamp(raw.bond.intimacy ?? out.bond.intimacy);
+    out.bond.trust = clamp(raw.bond.trust ?? out.bond.trust);
+    out.bond.attachment = clamp(raw.bond.attachment ?? out.bond.attachment);
+  }
+  out.lastClimaxAt = Number(raw.lastClimaxAt) || 0;
+  out.climaxN = Math.max(0, Number(raw.climaxN) || 0);
+  return out;
+}

@@ -1,0 +1,23 @@
+﻿# dsh-soma bundle patch.
+#
+# targets 为空时一个 workspace 都不注入 —— 这是有意的：
+# 装错的代价是「别人的身体跑到你身上」。
+# 要注入哪个工作区，把它的 cwd 子串写进 targets。
+- insert:
+    - id: soma
+      name: 'dsh-soma'
+      config:
+        intervalMs: 60000
+        lang: zh
+        targets: []
+        wallpaper:
+          # gradient（默认粒子）/ video / image
+          kind: gradient
+          src: ''
+        model:
+          # none / image（静态图或 gif/webp 动图）/ video（mp4/webm 循环）
+          # live2d / vrm 只有占位，渲染器未实现
+          # src 写法：'asset:xxx.gif'（放 ~/.dsh/dsh-soma/assets/）或 http(s) URL
+          kind: none
+          src: ''
+          height: 220
