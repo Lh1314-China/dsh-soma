@@ -19,15 +19,22 @@ const DIR = store.DIR;
 const ASSETS_DIR = join(DIR, 'assets');
 
 /**
- * 启动时补铺示例素材（2026-12-02，砚复核后重写）：包内 assets/ → 用户 assets/。
+ * 启动时补铺示例素材（2026-12-02，砚复核后两轮重写）：包内 assets/ → 用户 assets/。
  *
- * 旧版用 `.seeded` 一个布尔标记「铺过了就永不再铺」——
- * 后果是**老用户永远拿不到新版本里加的素材**（0.5.0 从 4 件加到 12 件，老用户还是 4 件）。
- * 现在改成 `.seeded.json` 记录「**已铺过哪些文件名**」：
- *   · 清单里没有的新文件 → 补上（老用户也能拿到新素材）
- *   · 清单里有的（哪怕用户已经删了）→ 不碰（保住「删掉的不会塞回来」这个承诺）
- *   · 只有旧的 `.seeded`、没有 json 的 → 把现有 assets 当作已铺过，只补新的
+ * 旧版用 `.seeded` 一个布尔标记「铺过了就永不再铺」→ 老用户永远拿不到新版本加的素材。
+ * 现在用 `.seeded.json` 记录**已铺过哪些文件名**：
+ *   · 清单里没有的新文件 → 补上
+ *   · 清单里有的（哪怕用户删了）→ 不碰
+ *
+ * 砚第二轮指出的四个洞，都在这版堵上：
+ *   1. json 读坏时**不能当成「没铺过」**——那会把用户删掉的全复活。读不懂就退回「现有文件当已铺」。
+ *   2. 写 json 要**原子**（tmp + rename），否则中途被杀留下半截 JSON，反而触发第 1 条的老化。
+ *   3. 老用户的 `star-maid.jpg` 和新的 `art-04.jpg` 是同一张（405001 字节）→ 改名而不是补一份，
+ *      否则白多 400KB。只在这两个文件同大小时才改名，大小不同说明用户换过，不碰。
+ *   4. 单个文件复制失败留一行痕，不静默。
  */
+const RENAMES = [['star-maid.jpg', 'art-04.jpg']]; // 同一张图的历史别名 → 新名
+
 function seedAssetsOnce(opts) {
   try {
     // 参数可注入，只给测试用；生产调用不传，走模块级常量
@@ -39,15 +46,42 @@ function seedAssetsOnce(opts) {
     const MARK = join(DIR_, '.seeded.json');
     const OLD_MARK = join(DIR_, '.seeded');
     let done = [];
+    let corrupt = false;
 
     if (existsSync(MARK)) {
-      try { done = JSON.parse(readFileSync(MARK, 'utf8')).files || []; } catch { done = []; }
+      try {
+        const parsed = JSON.parse(readFileSync(MARK, 'utf8'));
+        done = Array.isArray(parsed.files) ? parsed.files : [];
+      } catch {
+        // ⚠️ 读不懂就**完全跳过本次补铺**，一张都不补。
+        //    不猜「现有文件当已铺」——那看着稳，其实救不了已删的文件：
+        //    文件已经不在目录里，readdirSync 也看不到它，照样会复活。
+        //    信息丢失时最安全的动作是什么都不做（下次清单正常了再补）。
+        try { console.warn('[soma] .seeded.json 读不动，跳过本次素材补铺（不会复活已删文件）'); } catch { /* ignore */ }
+        return { added: [], skipped: 0, corrupt: true };
+      }
     } else if (existsSync(OLD_MARK)) {
       // 老用户：现有 assets 视为「已铺过」，这次只补新加的文件
       try { done = readdirSync(ASSETS_DIR_); } catch { done = []; }
     }
 
     mkdirSync(ASSETS_DIR_, { recursive: true });
+
+    // ③ 历史别名改名：同一张图，别补成两份
+    for (const [oldName, newName] of RENAMES) {
+      const src = join(ASSETS_DIR_, oldName);
+      const dst = join(ASSETS_DIR_, newName);
+      if (!existsSync(src) || existsSync(dst)) continue;
+      try {
+        const a = statSync(src);
+        const b = statSync(join(SEED, newName));
+        if (a.size !== b.size) continue;       // 大小不同 = 用户换过，不碰
+        renameSync(src, dst);                  // 改名，不复制
+        done = done.map((n) => (n === oldName ? newName : n));
+        if (!done.includes(newName)) done.push(newName);
+      } catch { /* 改不动就算了，后面会按缺文件补 */ }
+    }
+
     const added = [];
     let changed = false;
     for (const n of readdirSync(SEED)) {
@@ -59,10 +93,22 @@ function seedAssetsOnce(opts) {
         done.push(n);
         added.push(n);
         changed = true;
-      } catch { /* 单个别失败不影响别的 */ }
+      } catch (e) {
+        // ④ 单个失败要留痕，不然「为什么少了一件」永远查不到
+        try { console.warn('[soma] 复制素材失败 ' + n + ':', e && e.message ? e.message : e); } catch { /* ignore */ }
+      }
     }
-    if (changed || existsSync(OLD_MARK)) {
-      writeFileSync(MARK, JSON.stringify({ files: done, updatedAt: Date.now() }, null, 2));
+
+    if (changed || corrupt || existsSync(OLD_MARK)) {
+      // ② 原子写：先写 .tmp 再 rename，中途被杀不会留半截 JSON
+      const payload = JSON.stringify({ files: done, updatedAt: Date.now() }, null, 2);
+      const tmp = MARK + '.tmp';
+      try {
+        writeFileSync(tmp, payload);
+        renameSync(tmp, MARK);
+      } catch (e) {
+        try { console.warn('[soma] 写 .seeded.json 失败:', e && e.message ? e.message : e); } catch { /* ignore */ }
+      }
     }
     return { added, skipped: done.length };
   } catch (e) {

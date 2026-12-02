@@ -96,6 +96,6 @@
     "dsh-affection-memory": "^0.1.1"
   },
   "scripts": {
-    "test": "node --test test/"
+    "test": "node --test \"test/*.test.js\""
   }
 }

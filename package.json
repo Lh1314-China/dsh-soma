@@ -10,7 +10,7 @@
     "packages/memory"
   ],
   "scripts": {
-    "test": "node --test packages/core/test/ packages/plugin/test/ packages/memory/test/",
+    "test": "node --test \"packages/core/test/*.test.ts\" \"packages/plugin/test/*.test.js\" \"packages/memory/test/*.test.js\"",
     "build": "npm run build --workspaces --if-present"
   },
   "engines": {

@@ -6,7 +6,7 @@
 // 四条边界，一条都不能错。每条都构造对应场景真跑一遍，不看返回值猜。
 import test from 'node:test';
 import assert from 'node:assert';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { __test } from '../index.js';
@@ -30,9 +30,7 @@ function sandbox({ oldMark = false, newMarkFiles = null, existing = [] } = {}) {
   return { root, dir, seed };
 }
 
-const listAssets = (dir) => existsSync(join(dir, 'assets'))
-  ? (() => { const fs = require('node:fs'); return fs.readdirSync(join(dir, 'assets')).sort(); })()
-  : [];
+const listAssets = (dir) => existsSync(join(dir, 'assets')) ? readdirSync(join(dir, 'assets')).sort() : [];
 
 test('seed: 全新用户 → 包里素材全部铺出来', () => {
   const { root, dir, seed } = sandbox();
@@ -86,5 +84,48 @@ test('seed: 用户自己放了同名文件 → 不覆盖，但记进清单', () 
   assert.ok(!r.added.includes('a.mp3'), '同名文件不该算「新铺」');
   const mark = JSON.parse(readFileSync(join(dir, '.seeded.json'), 'utf8'));
   assert.ok(mark.files.includes('a.mp3'), '同名文件要记进清单，否则每次启动都会重试');
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('seed: .seeded.json 读坏 → 一张都不补（不猜、不复活）', () => {
+  // 关键场景：用户**确实删过**一件（loop-01.mp4 不在目录里），然后清单坏了。
+  // 这时任何「按现有文件推断」的方案都会把 loop-01.mp4 补回来 —— 那是错的。
+  const root = mkdtempSync(join(tmpdir(), 'soma-seed-'));
+  const dir = join(root, 'profile');
+  const seed = join(root, 'seed-assets');
+  mkdirSync(join(dir, 'assets'), { recursive: true });
+  mkdirSync(seed, { recursive: true });
+  for (const n of SEED_NAMES) writeFileSync(join(seed, n), 'seed:' + n);
+  // 用户只剩 2 件（另 2 件被删了），清单写坏
+  writeFileSync(join(dir, 'assets', 'a.mp3'), 'user:a');
+  writeFileSync(join(dir, 'assets', 'b.mp3'), 'user:b');
+  writeFileSync(join(dir, '.seeded.json'), '{ 这不是 json');
+
+  const r = __test.seedAssetsOnce({ dir, seed });
+
+  const files = readdirSync(join(dir, 'assets')).sort();
+  assert.deepStrictEqual(files, ['a.mp3', 'b.mp3'],
+    '读坏的清单导致了补铺 —— 用户删掉的文件复活了：' + JSON.stringify(files));
+  assert.deepStrictEqual(r.added, [], '读坏时不该补任何东西');
+  assert.equal(r.corrupt, true, '要显式告诉调用方清单坏了');
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('seed: 老用户的 star-maid.jpg → art-04.jpg 改名，不补成两份', () => {
+  const root = mkdtempSync(join(tmpdir(), 'soma-seed-'));
+  const dir = join(root, 'profile');
+  const seed = join(root, 'seed-assets');
+  mkdirSync(join(dir, 'assets'), { recursive: true });
+  mkdirSync(seed, { recursive: true });
+  // 包内：art-04.jpg（新名）
+  writeFileSync(join(seed, 'art-04.jpg'), 'x'.repeat(405001));
+  // 用户：有旧名 star-maid.jpg，同大小
+  writeFileSync(join(dir, 'assets', 'star-maid.jpg'), 'x'.repeat(405001));
+  writeFileSync(join(dir, '.seeded'), '1');
+  const r = __test.seedAssetsOnce({ dir, seed });
+  const files = readdirSync(join(dir, 'assets'));
+  assert.ok(!files.includes('star-maid.jpg'), '旧名应该被改名（不是保留两份）');
+  assert.ok(files.includes('art-04.jpg'), '应该变成新名');
+  assert.deepStrictEqual(r.added, [], '改名不算「新铺」，不该再复制一份');
   rmSync(root, { recursive: true, force: true });
 });
