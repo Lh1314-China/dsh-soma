@@ -1,6 +1,6 @@
 {
   "name": "dsh-affection-memory",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "description": "Affection-only memory for DSH agents: remembers emotional moments, promises and turning points, never engineering work. Opt-in, local-first.",
   "main": "index.js",
@@ -60,5 +60,8 @@
     "companion",
     "emotional-memory",
     "local-first"
-  ]
+  ],
+  "scripts": {
+    "test": "node --test test/"
+  }
 }

@@ -19,22 +19,58 @@ const DIR = store.DIR;
 const ASSETS_DIR = join(DIR, 'assets');
 
 /**
- * 首次启动铺示例素材（2026-12-02）：包内 assets/ → 用户 assets/。
- * 只在**第一次**铺（写 .seeded 标记）：用户删掉的文件不会被反复塞回来。
+ * 启动时补铺示例素材（2026-12-02，砚复核后重写）：包内 assets/ → 用户 assets/。
+ *
+ * 旧版用 `.seeded` 一个布尔标记「铺过了就永不再铺」——
+ * 后果是**老用户永远拿不到新版本里加的素材**（0.5.0 从 4 件加到 12 件，老用户还是 4 件）。
+ * 现在改成 `.seeded.json` 记录「**已铺过哪些文件名**」：
+ *   · 清单里没有的新文件 → 补上（老用户也能拿到新素材）
+ *   · 清单里有的（哪怕用户已经删了）→ 不碰（保住「删掉的不会塞回来」这个承诺）
+ *   · 只有旧的 `.seeded`、没有 json 的 → 把现有 assets 当作已铺过，只补新的
  */
-function seedAssetsOnce() {
+function seedAssetsOnce(opts) {
   try {
-    const SEED = join(HERE_DIR, 'assets');
-    if (!existsSync(SEED)) return;
-    if (existsSync(join(DIR, '.seeded'))) return;
-    mkdirSync(ASSETS_DIR, { recursive: true });
-    for (const n of readdirSync(SEED)) {
-      const dst = join(ASSETS_DIR, n);
-      if (existsSync(dst)) continue;
-      try { copyFileSync(join(SEED, n), dst); } catch { /* 单个别失败不影响别的 */ }
+    // 参数可注入，只给测试用；生产调用不传，走模块级常量
+    const DIR_ = (opts && opts.dir) || DIR;
+    const SEED = (opts && opts.seed) || join(HERE_DIR, 'assets');
+    const ASSETS_DIR_ = join(DIR_, 'assets');
+    if (!existsSync(SEED)) return { added: [], skipped: 0 };
+
+    const MARK = join(DIR_, '.seeded.json');
+    const OLD_MARK = join(DIR_, '.seeded');
+    let done = [];
+
+    if (existsSync(MARK)) {
+      try { done = JSON.parse(readFileSync(MARK, 'utf8')).files || []; } catch { done = []; }
+    } else if (existsSync(OLD_MARK)) {
+      // 老用户：现有 assets 视为「已铺过」，这次只补新加的文件
+      try { done = readdirSync(ASSETS_DIR_); } catch { done = []; }
     }
-    writeFileSync(join(DIR, '.seeded'), String(Date.now()));
-  } catch { /* 铺素材失败不能拦住插件启动 */ }
+
+    mkdirSync(ASSETS_DIR_, { recursive: true });
+    const added = [];
+    let changed = false;
+    for (const n of readdirSync(SEED)) {
+      if (done.includes(n)) continue;                 // 铺过就不动（用户删了也不塞回来）
+      const dst = join(ASSETS_DIR_, n);
+      if (existsSync(dst)) { done.push(n); changed = true; continue; }  // 用户自己已经有同名文件
+      try {
+        copyFileSync(join(SEED, n), dst);
+        done.push(n);
+        added.push(n);
+        changed = true;
+      } catch { /* 单个别失败不影响别的 */ }
+    }
+    if (changed || existsSync(OLD_MARK)) {
+      writeFileSync(MARK, JSON.stringify({ files: done, updatedAt: Date.now() }, null, 2));
+    }
+    return { added, skipped: done.length };
+  } catch (e) {
+    // 铺素材失败不该拦住插件启动，但也不能**完全静默** ——
+    // 至少留一行痕迹，否则「为什么新素材没出现」永远查不到（砚的静默失败线）。
+    try { console.warn('[soma] 补铺示例素材失败:', e && e.message ? e.message : e); } catch { /* ignore */ }
+    return { added: [], skipped: 0, error: true };
+  }
 }
 
 /** 图片/视频/音频的 Content-Type（白名单，不认就拒绝）。 */
@@ -1314,4 +1350,5 @@ export const __test = {
   getSeries: () => SERIES,
   resetSeries: () => { SERIES = []; },
   defaultState,
+  seedAssetsOnce,
 };

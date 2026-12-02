@@ -1,0 +1,90 @@
+// 示例素材「补铺」的边界测试（2026-12-02，砚复核 B2 之后加）
+//
+// 这段出过 bug：旧版用 `.seeded` 一个布尔标记，铺过就永不再铺，
+// 结果 0.5.0 把素材从 4 件加到 12 件，老用户还是 4 件。
+//
+// 四条边界，一条都不能错。每条都构造对应场景真跑一遍，不看返回值猜。
+import test from 'node:test';
+import assert from 'node:assert';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { __test } from '../index.js';
+
+const SEED_NAMES = ['a.mp3', 'b.mp3', 'loop-01.mp4', 'art-01.jpg'];
+
+/** 造沙箱：临时 profile 目录 + 临时「包内 assets」 */
+function sandbox({ oldMark = false, newMarkFiles = null, existing = [] } = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'soma-seed-'));
+  const dir = join(root, 'profile');
+  const seed = join(root, 'seed-assets');
+  mkdirSync(dir, { recursive: true });
+  mkdirSync(seed, { recursive: true });
+  for (const n of SEED_NAMES) writeFileSync(join(seed, n), 'seed:' + n);
+  mkdirSync(join(dir, 'assets'), { recursive: true });
+  for (const n of existing) writeFileSync(join(dir, 'assets', n), 'user:' + n);
+  if (oldMark) writeFileSync(join(dir, '.seeded'), String(Date.now()));
+  if (newMarkFiles) {
+    writeFileSync(join(dir, '.seeded.json'), JSON.stringify({ files: newMarkFiles }));
+  }
+  return { root, dir, seed };
+}
+
+const listAssets = (dir) => existsSync(join(dir, 'assets'))
+  ? (() => { const fs = require('node:fs'); return fs.readdirSync(join(dir, 'assets')).sort(); })()
+  : [];
+
+test('seed: 全新用户 → 包里素材全部铺出来', () => {
+  const { root, dir, seed } = sandbox();
+  const r = __test.seedAssetsOnce({ dir, seed });
+  assert.deepStrictEqual(r.added.sort(), [...SEED_NAMES].sort(), '应该铺满 4 件');
+  for (const n of SEED_NAMES) {
+    assert.ok(existsSync(join(dir, 'assets', n)), '缺文件: ' + n);
+  }
+  // 内容确实来自 seed
+  assert.equal(readFileSync(join(dir, 'assets', 'a.mp3'), 'utf8'), 'seed:a.mp3');
+  // 写了新标记
+  const mark = JSON.parse(readFileSync(join(dir, '.seeded.json'), 'utf8'));
+  assert.equal(mark.files.length, SEED_NAMES.length);
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('seed: 老用户（只有 .seeded，已有 2 件）→ 补齐缺的，不动已有的', () => {
+  const { root, dir, seed } = sandbox({ oldMark: true, existing: ['a.mp3', 'b.mp3'] });
+  // 先把已有两件写成「用户自己的内容」，用来验证没被覆盖
+  writeFileSync(join(dir, 'assets', 'a.mp3'), 'user:a.mp3');
+  const r = __test.seedAssetsOnce({ dir, seed });
+  assert.deepStrictEqual(r.added.sort(), ['art-01.jpg', 'loop-01.mp4'], '只该补新加的两件');
+  assert.equal(readFileSync(join(dir, 'assets', 'a.mp3'), 'utf8'), 'user:a.mp3', '已有文件被覆盖了');
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('seed: 用户删掉的（在清单里）→ 不补回来', () => {
+  const { root, dir, seed } = sandbox({
+    newMarkFiles: ['a.mp3', 'b.mp3', 'loop-01.mp4', 'art-01.jpg'],
+  });
+  // 用户把 4 件全删了，只留空目录
+  const r = __test.seedAssetsOnce({ dir, seed });
+  assert.deepStrictEqual(r.added, [], '删掉的不该被塞回来（这是对用户的承诺）');
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('seed: 连跑两次 → 第二次一件都不加', () => {
+  const { root, dir, seed } = sandbox();
+  const first = __test.seedAssetsOnce({ dir, seed });
+  const second = __test.seedAssetsOnce({ dir, seed });
+  assert.equal(first.added.length, SEED_NAMES.length);
+  assert.deepStrictEqual(second.added, [], '第二次不该再铺');
+  rmSync(root, { recursive: true, force: true });
+});
+
+test('seed: 用户自己放了同名文件 → 不覆盖，但记进清单', () => {
+  const { root, dir, seed } = sandbox({ existing: ['a.mp3'] });
+  writeFileSync(join(dir, 'assets', 'a.mp3'), 'user-own');
+  const r = __test.seedAssetsOnce({ dir, seed });
+  assert.equal(readFileSync(join(dir, 'assets', 'a.mp3'), 'utf8'), 'user-own', '用户文件被覆盖了');
+  assert.ok(!r.added.includes('a.mp3'), '同名文件不该算「新铺」');
+  const mark = JSON.parse(readFileSync(join(dir, '.seeded.json'), 'utf8'));
+  assert.ok(mark.files.includes('a.mp3'), '同名文件要记进清单，否则每次启动都会重试');
+  rmSync(root, { recursive: true, force: true });
+});
