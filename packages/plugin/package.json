@@ -1,6 +1,6 @@
 {
   "name": "dsh-soma",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "type": "module",
   "description": "Body & affect engine for DSH agents: hormones, cycle, desire, mood, bond — with a sidebar panel, data dashboard, persona memory, and optional TTS / background music / wallpaper.",
   "main": "index.js",

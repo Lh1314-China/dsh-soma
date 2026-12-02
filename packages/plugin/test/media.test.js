@@ -386,3 +386,38 @@ test('bgm: 有一个任何时候都能点的停止按钮', () => {
   const head = CLIENT_SRC.slice(Math.max(0, i - 900), i);
   assert.match(head, /has \? h\('button'/, '停止按钮的显示条件不是 has');
 });
+
+// ---------------------------------------------------------------------------
+// 语音单例（2026-12-02 第二轮自检补）
+//
+// 同一类 bug：试听曾直接 new Audio(url) 且不存引用 → 点两次两条声音叠着。
+// 语音和背景音乐必须各用各的模块级单例，都不能挂在组件 ref 上。
+// ---------------------------------------------------------------------------
+test('voice: 试听/念话走模块级单例，不挂组件 ref', () => {
+  assert.match(CLIENT_SRC, /let VOICE_AUDIO = null/, '缺少语音模块级单例');
+  assert.match(CLIENT_SRC, /function playVoice\(url\)/, '缺少 playVoice 统一出口');
+  assert.ok(!/audioRef/.test(CLIENT_SRC), '还有 audioRef —— 语音又绑回组件 ref 了（重挂会丢引用、叠声音）');
+  // 试听那段必须走 playVoice，不能自己 new Audio
+  const previewIdx = CLIENT_SRC.indexOf('试听中…');
+  assert.ok(previewIdx > 0, '找不到试听逻辑');
+  const previewBlock = CLIENT_SRC.slice(previewIdx, previewIdx + 900);
+  assert.ok(!/new Audio\(/.test(previewBlock), '试听里又在 new Audio —— 会叠音');
+  assert.match(previewBlock, /playVoice\(/, '试听没有走 playVoice');
+});
+
+test('voice: 语音和背景音乐是两个独立单例，互不打断', () => {
+  assert.match(CLIENT_SRC, /let BGM_AUDIO = null/);
+  assert.match(CLIENT_SRC, /let VOICE_AUDIO = null/);
+  // 光数 new Audio() 的次数不够（注入 `VOICE_AUDIO = BGM_AUDIO || new Audio()` 就能绕过 —— 实测过）。
+  // 直接看语音那个工厂**不许碰** BGM_AUDIO。
+  const m = CLIENT_SRC.match(/function getVoiceAudio\(\) \{([\s\S]*?)\n    \}/);
+  assert.ok(m, '找不到 getVoiceAudio 函数体');
+  assert.ok(
+    !/BGM_AUDIO/.test(m[1]),
+    'getVoiceAudio 里引用了 BGM_AUDIO —— 语音和音乐会互相掐断',
+  );
+  // 反向同理：背景音乐工厂不许碰 VOICE_AUDIO
+  const b = CLIENT_SRC.match(/function getBgmAudio\(\) \{([\s\S]*?)\n    \}/);
+  assert.ok(b, '找不到 getBgmAudio 函数体');
+  assert.ok(!/VOICE_AUDIO/.test(b[1]), 'getBgmAudio 里引用了 VOICE_AUDIO');
+});

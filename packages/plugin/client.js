@@ -367,8 +367,8 @@ window.__ModuleLoader__.load({
           const r = await api('POST', '/__soma/tts', { text: '你好，能听清我的声音吗？', voice: voiceId });
           if (!r.ok) { setMsg('试听失败：' + (r.error || '未知')); return; }
           setMsg('');
-          const a = new Audio(r.url);
-          await a.play().catch(() => setMsg('浏览器挡了播放，再点一次'));
+          // 用语音单例：点两次试听不会叠两条声音（2026-12-02 修）
+          await playVoice(r.url).catch(() => setMsg('浏览器挡了播放，再点一次'));
         } finally { setBusy(false); }
       };
 
@@ -699,6 +699,39 @@ window.__ModuleLoader__.load({
       try { BGM_AUDIO.pause(); BGM_AUDIO.currentTime = 0; } catch { /* ignore */ }
     }
 
+    /**
+     * 语音（试听 / 念话）用的 audio —— 同样是**模块级单例**。
+     *
+     * 2026-12-02 第二轮自检发现：这和背景音乐是同一个 bug 模式。
+     * 试听那段直接 `new Audio(url)` 又没存引用，点两次就是两条声音叠着；
+     * 念话虽然每次先 pause 旧的，但引用存在组件 ref 里，组件重挂就丢了。
+     * 语音和音乐**分开两个单例**：念话不该打断背景音乐，反过来也一样。
+     */
+    let VOICE_AUDIO = null;
+    function getVoiceAudio() {
+      if (VOICE_AUDIO) {
+        // 上一句还在说就先掐掉（同一时刻只允许一条语音）
+        try { VOICE_AUDIO.pause(); VOICE_AUDIO = null; } catch { /* ignore */ }
+      }
+      try {
+        VOICE_AUDIO = new Audio();
+        VOICE_AUDIO.preload = 'auto';
+      } catch { return null; }
+      return VOICE_AUDIO;
+    }
+    /** 停掉当前语音（关开关 / 出错时用）。 */
+    function stopVoiceAudio() {
+      if (!VOICE_AUDIO) return;
+      try { VOICE_AUDIO.pause(); VOICE_AUDIO.currentTime = 0; } catch { /* ignore */ }
+    }
+    /** 放一段语音：先掐掉上一条，再放这一条。返回播放的 promise（可能被浏览器拦）。 */
+    function playVoice(url) {
+      const a = getVoiceAudio();
+      if (!a) return Promise.reject(new Error('浏览器不允许创建音频对象'));
+      a.src = url;
+      return a.play();
+    }
+
     function MusicPage({ bgm, setBgm, bgmNote, canDelete }) {
       const [items, setItems] = useState([]);
       const [err, setErr] = useState('');
@@ -1008,8 +1041,8 @@ window.__ModuleLoader__.load({
       // 语音：开关状态从 /__soma/voice 读（默认关），打开后她每句回复都念出来
       const [ttsOn, setTtsOn] = useState(false);
       const [ttsNote, setTtsNote] = useState('');
-      const audioRef = useRef(null);
-      // 背景音乐：独立 audio 对象（和念话的 audioRef 分开，互不打断）
+      // 背景音乐：模块级单例 BGM_AUDIO（和语音的 VOICE_AUDIO 分开，互不打断；
+      // 两者都不走组件 ref，切 tab / 重挂不会产生第二路声音）
       const [bgm, setBgm] = useState({ enabled: false, name: '', volume: 0.5 });
       const [bgmNote, setBgmNote] = useState('');
       const scroller = useRef(null);
@@ -1081,11 +1114,8 @@ window.__ModuleLoader__.load({
           const r = await api('POST', '/__soma/tts', { text: String(text).slice(0, 600) });
           if (!r.ok) { setTtsNote('语音失败：' + (r.error || '未知')); return; }
           setTtsNote('');
-          try { if (audioRef.current) { audioRef.current.pause(); audioRef.current = null; } } catch { /* ignore */ }
-          const audio = new Audio(r.url);
-          audioRef.current = audio;
-          audio.onerror = () => setTtsNote('这段播不出来（文件可能坏了）');
-          await audio.play().catch((e) => setTtsNote('浏览器挡了自动播放：' + ((e && e.message) || e)));
+          // 语音单例：上一条自动掐掉，不会两条一起说（2026-12-02 修）
+          await playVoice(r.url).catch((e) => setTtsNote('浏览器挡了自动播放：' + ((e && e.message) || e)));
         } catch (e) { setTtsNote('语音出错：' + ((e && e.message) || e)); }
       }, []);
 
@@ -1097,7 +1127,7 @@ window.__ModuleLoader__.load({
           const r = await api('PUT', '/__soma/voice', { enabled: next });
           if (!r.ok) { setTtsOn(!next); setTtsNote('开关没存上：' + (r.error || '未知')); return; }
           if (next) { setTtsNote('开着呢，她每句回复都会念'); speak('我在。'); }
-          else { setTtsNote('已关'); try { if (audioRef.current) audioRef.current.pause(); } catch { /* ignore */ } }
+          else { setTtsNote('已关'); stopVoiceAudio(); }
         } catch (e) { setTtsOn(!next); setTtsNote('开关出错：' + ((e && e.message) || e)); }
       }, [ttsOn, speak]);
 
