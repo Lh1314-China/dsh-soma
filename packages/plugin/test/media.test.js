@@ -340,3 +340,49 @@ test('删除：删掉当前背景音乐 → 引用被清空且停播', async () 
   assert.equal(bg.name, '', '名字要清空');
   assert.equal(bg.enabled, false, 'enabled 要关掉');
 });
+
+// ---------------------------------------------------------------------------
+// 前端播放器的静态不变量（2026-12-02 自检后补）
+//
+// 为什么用静态断言：client.js 是浏览器代码，node 里跑不起来，
+// 而这几个改动一旦回退就是「两条音轨 / 关不掉」这种用户能直接听见的 bug。
+// 这几条**都能失败**：把代码改回 useRef 版本，前两条立刻红。
+// ---------------------------------------------------------------------------
+const CLIENT_SRC = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+
+test('bgm: 播放器是模块级单例，不是组件内 useRef', () => {
+  assert.match(CLIENT_SRC, /let BGM_AUDIO = null/, '缺少模块级单例声明');
+  assert.match(CLIENT_SRC, /function getBgmAudio\(\)/, '缺少 getBgmAudio');
+  assert.ok(
+    !/\bbgmAudio\b/.test(CLIENT_SRC),
+    '还留着 bgmAudio 引用 —— 播放器又绑回组件了（组件重挂就会产生第二条音轨）',
+  );
+});
+
+test('bgm: 停止出口不会为「停」新建 audio', () => {
+  const m = CLIENT_SRC.match(/function stopBgmAudio\(\) \{([\s\S]*?)\n    \}/);
+  assert.ok(m, '找不到 stopBgmAudio 函数体');
+  const body = m[1];
+  assert.ok(!/getBgmAudio\(\)/.test(body), 'stopBgmAudio 里调了 getBgmAudio()，会为「停」造一个 audio 出来');
+  assert.match(body, /BGM_AUDIO\.pause\(\)/, 'stopBgmAudio 没有真的 pause');
+});
+
+test('bgm: 只在页面关闭时停，不在组件卸载时停', () => {
+  assert.match(CLIENT_SRC, /beforeunload/, '缺少 beforeunload 处理');
+  // 扫所有 `return () => { ... }` 清理函数，里面不许出现 stopBgmAudio。
+  // （第一版只匹配 useEffect(() => () => {...}) 一种写法，换个写法就漏了 —— 实测注入 bug 没红）
+  const cleanups = CLIENT_SRC.match(/return \(\) => \{[\s\S]{0,240}?\}/g) || [];
+  const offenders = cleanups.filter((c) => c.includes('stopBgmAudio'));
+  assert.equal(
+    offenders.length, 0,
+    '清理函数里停音乐会掐断「切到别的页不会停」的承诺：' + offenders.join(' | '),
+  );
+});
+
+test('bgm: 有一个任何时候都能点的停止按钮', () => {
+  assert.match(CLIENT_SRC, /⏹ 停止/, '缺少停止按钮');
+  // 停止按钮不能被 disabled 绑死（旧版「清空」按钮只在暂停时出现）
+  const i = CLIENT_SRC.indexOf('⏹ 停止');
+  const head = CLIENT_SRC.slice(Math.max(0, i - 900), i);
+  assert.match(head, /has \? h\('button'/, '停止按钮的显示条件不是 has');
+});

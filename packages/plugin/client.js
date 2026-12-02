@@ -695,12 +695,11 @@ window.__ModuleLoader__.load({
     }
     /** 彻底停掉背景音乐（切歌 / 清空 / 删除都用这一个出口）。 */
     function stopBgmAudio() {
-      const a = getBgmAudio();
-      if (!a) return;
-      try { a.pause(); a.currentTime = 0; } catch { /* ignore */ }
+      if (!BGM_AUDIO) return;   // 还没创建过就别为「停」造一个出来
+      try { BGM_AUDIO.pause(); BGM_AUDIO.currentTime = 0; } catch { /* ignore */ }
     }
 
-    function MusicPage({ bgm, setBgm, bgmAudio, bgmNote, canDelete }) {
+    function MusicPage({ bgm, setBgm, bgmNote, canDelete }) {
       const [items, setItems] = useState([]);
       const [err, setErr] = useState('');
       const [msg, setMsg] = useState('');
@@ -1013,7 +1012,6 @@ window.__ModuleLoader__.load({
       // 背景音乐：独立 audio 对象（和念话的 audioRef 分开，互不打断）
       const [bgm, setBgm] = useState({ enabled: false, name: '', volume: 0.5 });
       const [bgmNote, setBgmNote] = useState('');
-      const bgmAudio = useRef(null);
       const scroller = useRef(null);
       // config 由 host 通过 /__soma/state 带出来（slot factory 不传单例配置）
       // 房间对话同步到哪个会话（顶部下拉里选；空 = 自动用/建「房间对话」）
@@ -1066,8 +1064,14 @@ window.__ModuleLoader__.load({
         else { try { a.pause(); } catch { /* ignore */ } }
       }, [bgm.name, bgm.enabled, bgm.volume]);
 
-      // 组件卸载时把背景音乐停掉（否则重挂之后会「谁都不管它」）
-      useEffect(() => () => { stopBgmAudio(); }, []);
+      // ⚠️ 只在「页面真的要关/刷新」时停，**不在组件卸载时停**。
+      //    2026-12-02 自检发现：侧栏切 panel 会让组件卸载，写在 cleanup 里会把音乐掐断，
+      //    和界面上「切到别的页不会停」的承诺矛盾。
+      useEffect(() => {
+        const onUnload = () => { try { if (BGM_AUDIO) BGM_AUDIO.pause(); } catch { /* ignore */ } };
+        window.addEventListener('beforeunload', onUnload);
+        return () => window.removeEventListener('beforeunload', onUnload);
+      }, []);
 
       // 念一句：POST /__soma/tts 拿 url → <audio> 播
       const speak = useCallback(async (text) => {
@@ -1293,7 +1297,7 @@ window.__ModuleLoader__.load({
         }));
       }
       if (tab === 'music') {
-        return h('div', { style: shell }, header, h(MusicPage, { bgm, setBgm, bgmAudio, bgmNote, canDelete }));
+        return h('div', { style: shell }, header, h(MusicPage, { bgm, setBgm, bgmNote, canDelete }));
       }
       if (tab === 'voice') {
         return h('div', { style: shell }, header, h(VoicePage, {}));
