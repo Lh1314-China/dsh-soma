@@ -72,28 +72,31 @@ function canonPath(p) {
     + '这个插件与 agent 的记忆必须隔离；要换目录请同时设 DSH_SOMA_ALLOW_ROOT');
 })();
 
-/** 首次进 profile 子目录时，把老目录的数据搬一份（复制，不删）——用户不会「数据消失」。 */
+/**
+ * 首次进 profile 子目录时，**只搬素材**，绝不搬人格数据。
+ *
+ * 为什么（2026-12-02 修）：旧版把 BASE_DIR 整个复制过去，包括 conversations/、state.json、
+ * series.json —— 那样新建一个「抑郁」人格实验，会把上一个人格的对话和身体状态一起继承过去。
+ * 人格之间必须从干净状态开始。只搬 assets/（素材文件，不属于任何人格）。
+ */
 function migrateIntoProfile() {
   if (!PROFILE || DIR === BASE_DIR) return;
   if (existsSync(DIR) || !existsSync(BASE_DIR)) return;
   try {
     mkdirSync(DIR, { recursive: true });
-    for (const f of readdirSync(BASE_DIR)) {
-      if (f === PROFILE) continue;         // 别把新目录自己也拷进去
+    // 白名单：只有素材目录可以继承。想加别的，先问自己「这东西属于某个人格吗」
+    const inherit = ['assets'];
+    for (const f of inherit) {
       const src = join(BASE_DIR, f);
+      if (!existsSync(src)) continue;
       const dst = join(DIR, f);
       try {
-        const st = statSync(src);
-        if (st.isDirectory()) {
-          mkdirSync(dst, { recursive: true });
-          for (const g of readdirSync(src)) {
-            const s2 = join(src, g);
-            try { if (statSync(s2).isFile()) copyFileSync(s2, join(dst, g)); } catch { /* skip */ }
-          }
-        } else {
-          copyFileSync(src, dst);
+        mkdirSync(dst, { recursive: true });
+        for (const g of readdirSync(src)) {
+          const s2 = join(src, g);
+          try { if (statSync(s2).isFile()) copyFileSync(s2, join(dst, g)); } catch { /* skip */ }
         }
-      } catch { /* 单个文件失败不影响其它 */ }
+      } catch { /* skip */ }
     }
   } catch { /* 迁移失败就退回空目录，不影响启动 */ }
 }

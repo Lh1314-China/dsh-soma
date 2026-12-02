@@ -675,6 +675,31 @@ window.__ModuleLoader__.load({
     }
 
     // ── 音乐页：背景音乐（assets 里的音频，循环放；切 tab 不停）──
+    /**
+     * 背景音乐用的 audio —— **模块级单例**。
+     *
+     * 为什么（2026-12-02 修）：原来用 useRef 存，组件一重新挂载（切 tab、slot 重建）
+     * ref 就归零 → 新建一个 Audio，旧的没人管还在响 → 两首叠着播，
+     * 而新组件的「暂停」管的是新 audio，所以按了也停不下来。
+     * 挂到模块级，所有组件实例共用一个，从根上不可能出现两条音轨。
+     */
+    let BGM_AUDIO = null;
+    function getBgmAudio() {
+      if (BGM_AUDIO) return BGM_AUDIO;
+      try {
+        BGM_AUDIO = new Audio();
+        BGM_AUDIO.loop = true;
+        BGM_AUDIO.preload = 'auto';
+      } catch { return null; }
+      return BGM_AUDIO;
+    }
+    /** 彻底停掉背景音乐（切歌 / 清空 / 删除都用这一个出口）。 */
+    function stopBgmAudio() {
+      const a = getBgmAudio();
+      if (!a) return;
+      try { a.pause(); a.currentTime = 0; } catch { /* ignore */ }
+    }
+
     function MusicPage({ bgm, setBgm, bgmAudio, bgmNote, canDelete }) {
       const [items, setItems] = useState([]);
       const [err, setErr] = useState('');
@@ -710,7 +735,8 @@ window.__ModuleLoader__.load({
         setMsg('已删 ' + name + (cleared ? '（它正是当前背景音乐，已停掉）' : ''));
         if (cleared) {
           try {
-            if (bgmAudio && bgmAudio.current) { bgmAudio.current.pause(); bgmAudio.current.removeAttribute('src'); }
+            const a = getBgmAudio();
+            if (a) { a.pause(); a.removeAttribute('src'); }
           } catch { /* ignore */ }
           setBgm({ enabled: false, name: '', volume: (bgm && bgm.volume) || 0.5 });
         }
@@ -719,7 +745,7 @@ window.__ModuleLoader__.load({
       // 拖动时实时改音量（不落盘），松手才写
       const onVol = (v) => {
         setVol(v);
-        try { if (bgmAudio && bgmAudio.current) bgmAudio.current.volume = Math.min(1, Math.max(0, v)); } catch { /* ignore */ }
+        try { const a = getBgmAudio(); if (a) a.volume = Math.min(1, Math.max(0, v)); } catch { /* ignore */ }
       };
 
       if (err) return h('div', { style: { padding: 20, fontSize: 13, color: 'rgba(255,150,150,0.95)', lineHeight: 1.7 } }, '读取失败：' + err);
@@ -779,11 +805,20 @@ window.__ModuleLoader__.load({
             onKeyUp: () => put({ volume: vol }),
           }),
           h('span', { style: { fontSize: 11, opacity: 0.75, minWidth: 34 } }, Math.round(vol * 100) + '%'),
+          // 停止：任何时候都能点（播放中/暂停中都行），彻底切断，不只是暂停
+          has ? h('button', {
+            onClick: async () => {
+              stopBgmAudio();                       // 先物理停，再落状态
+              await put({ enabled: false, name: '' });
+              setMsg('已停止');
+            },
+            title: '停掉背景音乐并取消选中',
+            style: {
+              border: '1px solid rgba(255,255,255,0.16)', background: 'transparent', color: 'inherit',
+              borderRadius: 9, padding: '6px 14px', cursor: 'pointer', fontSize: 12,
+            },
+          }, '⏹ 停止') : null,
           !has ? h('span', { style: { fontSize: 11, opacity: 0.5 } }, '（先选一首）') : null,
-          has && bgm && !bgm.enabled ? h('button', {
-            onClick: () => put({ name: '' }),
-            style: { border: '1px solid rgba(255,255,255,0.14)', background: 'transparent', color: 'inherit', borderRadius: 8, padding: '5px 10px', cursor: 'pointer', fontSize: 11 },
-          }, '清空') : null,
         ),
         msg ? h('div', { style: { fontSize: 12, color: 'rgba(255,150,150,0.95)', marginBottom: 10 } }, msg) : null,
         bgmNote ? h('div', { style: { fontSize: 11, color: 'rgba(255,210,160,0.95)', marginBottom: 10 } }, bgmNote) : null,
@@ -1005,16 +1040,24 @@ window.__ModuleLoader__.load({
         }).catch(() => undefined);
       }, []);
       useEffect(() => {
-        if (!bgmAudio.current) {
-          try { bgmAudio.current = new Audio(); bgmAudio.current.loop = true; } catch { return; }
-        }
-        const a = bgmAudio.current;
+        const a = getBgmAudio();
+        if (!a) return;
         a.volume = Math.min(1, Math.max(0, Number(bgm.volume) || 0.5));
-        if (!bgm.name) { try { a.pause(); } catch { /* ignore */ } return; }
+
+        // 没有选中任何一首 → 停掉（同一个出口，不留残响）
+        if (!bgm.name) { stopBgmAudio(); return; }
+
         const want = assetUrl('asset:' + bgm.name);
-        if (a.getAttribute('src') !== want) { try { a.src = want; } catch { return; } }
+        if (a.getAttribute('src') !== want) {
+          // 换歌：先停，再换源，再 load —— 少了 load() 有些浏览器不会真的切断旧流
+          try {
+            a.pause();
+            a.src = want;
+            a.load();
+          } catch { return; }
+        }
         if (bgm.enabled) {
-          // ⚠️ 不能静默吞：拖进来被浏览器挡了自动播放时，用户会以为「选上了却没声」（砚 2026-12-02）
+          // ⚠️ 不能静默吞：被浏览器挡了自动播放时，用户会以为「选上了却没声」（砚 2026-12-02）
           const p = a.play();
           if (p && typeof p.then === 'function') {
             p.then(() => setBgmNote('')).catch(() => setBgmNote('浏览器挡了自动播放 —— 去「音乐」页点一下 ▶'));
@@ -1022,6 +1065,9 @@ window.__ModuleLoader__.load({
         }
         else { try { a.pause(); } catch { /* ignore */ } }
       }, [bgm.name, bgm.enabled, bgm.volume]);
+
+      // 组件卸载时把背景音乐停掉（否则重挂之后会「谁都不管它」）
+      useEffect(() => () => { stopBgmAudio(); }, []);
 
       // 念一句：POST /__soma/tts 拿 url → <audio> 播
       const speak = useCallback(async (text) => {
