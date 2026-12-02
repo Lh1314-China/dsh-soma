@@ -351,7 +351,7 @@ test('删除：删掉当前背景音乐 → 引用被清空且停播', async () 
 const CLIENT_SRC = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
 
 test('bgm: 播放器是模块级单例，不是组件内 useRef', () => {
-  assert.match(CLIENT_SRC, /let BGM_AUDIO = null/, '缺少模块级单例声明');
+  assert.match(CLIENT_SRC, /window\.__SOMA_BGM_AUDIO__/, '缺少挂在 window 上的背景音乐单例');
   assert.match(CLIENT_SRC, /function getBgmAudio\(\)/, '缺少 getBgmAudio');
   assert.ok(
     !/\bbgmAudio\b/.test(CLIENT_SRC),
@@ -364,7 +364,7 @@ test('bgm: 停止出口不会为「停」新建 audio', () => {
   assert.ok(m, '找不到 stopBgmAudio 函数体');
   const body = m[1];
   assert.ok(!/getBgmAudio\(\)/.test(body), 'stopBgmAudio 里调了 getBgmAudio()，会为「停」造一个 audio 出来');
-  assert.match(body, /BGM_AUDIO\.pause\(\)/, 'stopBgmAudio 没有真的 pause');
+  assert.match(body, /\.pause\(\)/, 'stopBgmAudio 没有真的 pause');
 });
 
 test('bgm: 只在页面关闭时停，不在组件卸载时停', () => {
@@ -394,7 +394,7 @@ test('bgm: 有一个任何时候都能点的停止按钮', () => {
 // 语音和背景音乐必须各用各的模块级单例，都不能挂在组件 ref 上。
 // ---------------------------------------------------------------------------
 test('voice: 试听/念话走模块级单例，不挂组件 ref', () => {
-  assert.match(CLIENT_SRC, /let VOICE_AUDIO = null/, '缺少语音模块级单例');
+  assert.match(CLIENT_SRC, /window\.__SOMA_VOICE_AUDIO__/, '缺少挂在 window 上的语音单例');
   assert.match(CLIENT_SRC, /function playVoice\(url\)/, '缺少 playVoice 统一出口');
   assert.ok(!/audioRef/.test(CLIENT_SRC), '还有 audioRef —— 语音又绑回组件 ref 了（重挂会丢引用、叠声音）');
   // 试听那段必须走 playVoice，不能自己 new Audio
@@ -406,8 +406,8 @@ test('voice: 试听/念话走模块级单例，不挂组件 ref', () => {
 });
 
 test('voice: 语音和背景音乐是两个独立单例，互不打断', () => {
-  assert.match(CLIENT_SRC, /let BGM_AUDIO = null/);
-  assert.match(CLIENT_SRC, /let VOICE_AUDIO = null/);
+  assert.match(CLIENT_SRC, /window\.__SOMA_BGM_AUDIO__/);
+  assert.match(CLIENT_SRC, /window\.__SOMA_VOICE_AUDIO__/);
   // 光数 new Audio() 的次数不够（注入 `VOICE_AUDIO = BGM_AUDIO || new Audio()` 就能绕过 —— 实测过）。
   // 直接看语音那个工厂**不许碰** BGM_AUDIO。
   const m = CLIENT_SRC.match(/function getVoiceAudio\(\) \{([\s\S]*?)\n    \}/);
@@ -420,4 +420,30 @@ test('voice: 语音和背景音乐是两个独立单例，互不打断', () => {
   const b = CLIENT_SRC.match(/function getBgmAudio\(\) \{([\s\S]*?)\n    \}/);
   assert.ok(b, '找不到 getBgmAudio 函数体');
   assert.ok(!/VOICE_AUDIO/.test(b[1]), 'getBgmAudio 里引用了 VOICE_AUDIO');
+});
+
+// ---------------------------------------------------------------------------
+// audio 单例必须挂 window（2026-12-02 第三次修的教训）
+//
+// 模块变量扛不住 client-plugin HMR：模块一重建就归零，
+// 而旧 audio 还在播、新代码找不到它 —— 用户看到的就是「按停止没反应」。
+// 这条断言会抓住两类回退：改回模块变量，或者某处漏改成 window.xxx 裸引用。
+// ---------------------------------------------------------------------------
+test('bgm/voice: audio 单例挂在 window 上，不用模块变量', () => {
+  assert.match(CLIENT_SRC, /window\.__SOMA_BGM_AUDIO__/, '背景音乐没有挂到 window');
+  assert.match(CLIENT_SRC, /window\.__SOMA_VOICE_AUDIO__/, '语音没有挂到 window');
+
+  // 去掉注释后再找裸变量：允许注释里提旧写法，代码里不许
+  const code = CLIENT_SRC
+    .replace(/\/\*[\s\S]*?\*\//g, '')   // 块注释
+    .replace(/^\s*\/\/.*$/gm, '');      // 行注释
+  const bare = [];
+  for (const m of code.matchAll(/\b(BGM_AUDIO|VOICE_AUDIO)\b/g)) {
+    const before = code.slice(Math.max(0, m.index - 12), m.index);
+    if (!/__SOMA_$/.test(before)) bare.push(m[0]);
+  }
+  assert.equal(
+    bare.length, 0,
+    '代码里还有裸的 ' + [...new Set(bare)].join('/') + ' 引用 —— HMR 之后会取不到对象（实测踩过：beforeunload 里漏改，运行时报 ReferenceError）',
+  );
 });

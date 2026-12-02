@@ -2,7 +2,7 @@
   "name": "dsh-soma-monorepo",
   "private": true,
   "type": "module",
-  "version": "0.4.5",
+  "version": "0.4.6",
   "description": "dsh-soma — body / affect simulation for DSH agents (core + plugin + affection memory)",
   "workspaces": [
     "packages/core",

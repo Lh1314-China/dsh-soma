@@ -676,53 +676,54 @@ window.__ModuleLoader__.load({
 
     // ── 音乐页：背景音乐（assets 里的音频，循环放；切 tab 不停）──
     /**
-     * 背景音乐用的 audio —— **模块级单例**。
+     * 背景音乐用的 audio —— 挂在 **window** 上的单例，不用模块变量。
      *
-     * 为什么（2026-12-02 修）：原来用 useRef 存，组件一重新挂载（切 tab、slot 重建）
-     * ref 就归零 → 新建一个 Audio，旧的没人管还在响 → 两首叠着播，
-     * 而新组件的「暂停」管的是新 audio，所以按了也停不下来。
-     * 挂到模块级，所有组件实例共用一个，从根上不可能出现两条音轨。
+     * 为什么（2026-12-02 第三次修）：
+     *   第一版用组件 useRef → 组件重挂就丢引用，旧的继续响。
+     *   第二版改成模块级 `let BGM_AUDIO` → 但 DSH 有 client-plugin HMR，
+     *   client.js 一被热更，模块作用域整个重建，`BGM_AUDIO` 又变回 null，
+     *   而**旧模块创建的那个 audio 还在播** —— 新代码根本不知道它存在，
+     *   按「停止」看到 null 就直接返回，什么也没停。
+     *   挂到 window 上：模块怎么重建都指向同一个对象，旧 audio 永远停得掉。
      */
-    let BGM_AUDIO = null;
     function getBgmAudio() {
-      if (BGM_AUDIO) return BGM_AUDIO;
+      if (window.__SOMA_BGM_AUDIO__) return window.__SOMA_BGM_AUDIO__;
       try {
-        BGM_AUDIO = new Audio();
-        BGM_AUDIO.loop = true;
-        BGM_AUDIO.preload = 'auto';
+        const a = new Audio();
+        a.loop = true;
+        a.preload = 'auto';
+        window.__SOMA_BGM_AUDIO__ = a;
       } catch { return null; }
-      return BGM_AUDIO;
+      return window.__SOMA_BGM_AUDIO__;
     }
-    /** 彻底停掉背景音乐（切歌 / 清空 / 删除都用这一个出口）。 */
+    /** 彻底停掉背景音乐（切歌 / 清空 / 删除 / 停止按钮都用这一个出口）。 */
     function stopBgmAudio() {
-      if (!BGM_AUDIO) return;   // 还没创建过就别为「停」造一个出来
-      try { BGM_AUDIO.pause(); BGM_AUDIO.currentTime = 0; } catch { /* ignore */ }
+      // ⚠️ 从 window 取，不是模块变量 —— HMR 之后模块重来，旧 audio 仍能被找到
+      const a = window.__SOMA_BGM_AUDIO__;
+      if (!a) return;
+      try { a.pause(); a.currentTime = 0; } catch { /* ignore */ }
     }
 
     /**
-     * 语音（试听 / 念话）用的 audio —— 同样是**模块级单例**。
-     *
-     * 2026-12-02 第二轮自检发现：这和背景音乐是同一个 bug 模式。
-     * 试听那段直接 `new Audio(url)` 又没存引用，点两次就是两条声音叠着；
-     * 念话虽然每次先 pause 旧的，但引用存在组件 ref 里，组件重挂就丢了。
-     * 语音和音乐**分开两个单例**：念话不该打断背景音乐，反过来也一样。
+     * 语音（试听 / 念话）用的 audio —— 同样挂 window，理由同上。
+     * 和背景音乐**分开两个对象**：念话不该掐掉音乐，反过来也一样。
      */
-    let VOICE_AUDIO = null;
     function getVoiceAudio() {
-      if (VOICE_AUDIO) {
-        // 上一句还在说就先掐掉（同一时刻只允许一条语音）
-        try { VOICE_AUDIO.pause(); VOICE_AUDIO = null; } catch { /* ignore */ }
+      // 上一句还在说就先掐掉（同一时刻只允许一条语音）
+      if (window.__SOMA_VOICE_AUDIO__) {
+        try { window.__SOMA_VOICE_AUDIO__.pause(); } catch { /* ignore */ }
       }
       try {
-        VOICE_AUDIO = new Audio();
-        VOICE_AUDIO.preload = 'auto';
+        window.__SOMA_VOICE_AUDIO__ = new Audio();
+        window.__SOMA_VOICE_AUDIO__.preload = 'auto';
       } catch { return null; }
-      return VOICE_AUDIO;
+      return window.__SOMA_VOICE_AUDIO__;
     }
     /** 停掉当前语音（关开关 / 出错时用）。 */
     function stopVoiceAudio() {
-      if (!VOICE_AUDIO) return;
-      try { VOICE_AUDIO.pause(); VOICE_AUDIO.currentTime = 0; } catch { /* ignore */ }
+      const a = window.__SOMA_VOICE_AUDIO__;
+      if (!a) return;
+      try { a.pause(); a.currentTime = 0; } catch { /* ignore */ }
     }
     /** 放一段语音：先掐掉上一条，再放这一条。返回播放的 promise（可能被浏览器拦）。 */
     function playVoice(url) {
@@ -1041,8 +1042,9 @@ window.__ModuleLoader__.load({
       // 语音：开关状态从 /__soma/voice 读（默认关），打开后她每句回复都念出来
       const [ttsOn, setTtsOn] = useState(false);
       const [ttsNote, setTtsNote] = useState('');
-      // 背景音乐：模块级单例 BGM_AUDIO（和语音的 VOICE_AUDIO 分开，互不打断；
-      // 两者都不走组件 ref，切 tab / 重挂不会产生第二路声音）
+      // 背景音乐：挂在 window 上的单例（window.__SOMA_BGM_AUDIO__）；
+      // 语音是另一个（window.__SOMA_VOICE_AUDIO__）。两者都不走模块变量——
+      // HMR 会把模块作用域整个重建，模块变量会归零，而旧 audio 还在播。
       const [bgm, setBgm] = useState({ enabled: false, name: '', volume: 0.5 });
       const [bgmNote, setBgmNote] = useState('');
       const scroller = useRef(null);
@@ -1101,7 +1103,7 @@ window.__ModuleLoader__.load({
       //    2026-12-02 自检发现：侧栏切 panel 会让组件卸载，写在 cleanup 里会把音乐掐断，
       //    和界面上「切到别的页不会停」的承诺矛盾。
       useEffect(() => {
-        const onUnload = () => { try { if (BGM_AUDIO) BGM_AUDIO.pause(); } catch { /* ignore */ } };
+        const onUnload = () => { try { if (window.__SOMA_BGM_AUDIO__) window.__SOMA_BGM_AUDIO__.pause(); } catch { /* ignore */ } };
         window.addEventListener('beforeunload', onUnload);
         return () => window.removeEventListener('beforeunload', onUnload);
       }, []);
