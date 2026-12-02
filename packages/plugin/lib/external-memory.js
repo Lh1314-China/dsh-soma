@@ -28,42 +28,62 @@ function clip(s, n = MAX_ITEM) {
 }
 
 /**
- * 读 cortex：最新一版人设 + importance 最高的若干条痕迹。
- * 返回 { ok, identity, memories, note }
+ * 读 cortex：最新一版 active 人设 + 该 scope 下 importance 最高的若干条痕迹。
+ *
+ * 2026-12-02 砚复核后加的三道过滤（不加就会读串）：
+ *   · scope_id   —— cortex 里有 global / agency / minecraft / personal 四个 scope，
+ *                   不加就是跨 scope 混读，可能把别的人格的人设当自己的
+ *   · status     —— identity_versions 有 active / superseded，不加可能取到已废弃的版本
+ *   · sensitivity —— traces 里有 secret，不加会把它读进 prompt
+ *
+ * 返回 { ok, identity, memories, note, scope }
  */
-export async function readCortex(limit = 6) {
-  if (!existsSync(CORTEX_DB)) {
-    return { ok: false, identity: '', memories: [], note: '没找到 cortex 数据库（' + CORTEX_DB + '）' };
+export async function readCortex(limit = 6, opts = {}) {
+  const scope = String((opts && opts.scope) || 'global');
+  const dbPath = (opts && opts.dbPath) || CORTEX_DB;   // 注入只给测试用
+  if (!existsSync(dbPath)) {
+    return { ok: false, identity: '', memories: [], note: '没找到 cortex 数据库（' + dbPath + '）', scope };
   }
   let DatabaseSync;
   try {
-    // node:sqlite 在 Node 22.5+ 才有；老版本会在这里失败，下面如实报出来
+    // node:sqlite：v22.5 加入，22.5–22.12 仍需 --experimental-sqlite，22.13 起免 flag
     ({ DatabaseSync } = await import('node:sqlite'));
   } catch (e) {
     return {
-      ok: false, identity: '', memories: [],
-      note: '当前 Node 不支持 node:sqlite（需要 22.5+），读不了 cortex：' + (e && e.message ? e.message : e),
+      ok: false, identity: '', memories: [], scope,
+      note: '当前 Node 不支持 node:sqlite（需要 22.13+；22.5–22.12 要加 --experimental-sqlite），读不了 cortex：' + (e && e.message ? e.message : e),
     };
   }
 
+  // 缺 -shm 时只读打开会**新建** -shm（砚实测），那就算往 cortex 目录里写文件了 —— 宁可不读
+  try {
+    if (existsSync(dbPath + '-wal') && !existsSync(dbPath + '-shm')) {
+      return {
+        ok: false, identity: '', memories: [], scope,
+        note: 'cortex 有 -wal 但没有 -shm（DSH 可能没在跑）。只读打开会新建 -shm 文件 —— 为了不往那个目录写任何东西，这次不读',
+      };
+    }
+  } catch { /* ignore */ }
+
   let db;
   try {
-    // ⚠️ readOnly —— 这是「只读」的唯一保证，不是靠约定
-    db = new DatabaseSync(CORTEX_DB, { readOnly: true });
+    // ⚠️ readOnly —— 这是「只读」的主要保证；注意它挡不住「缺 shm 时创建 shm」，上面已提前拦
+    db = new DatabaseSync(dbPath, { readOnly: true });
 
     let identity = '';
     try {
       const row = db.prepare(
-        'SELECT version, content FROM identity_versions ORDER BY version DESC LIMIT 1'
-      ).get();
+        'SELECT version, content FROM identity_versions ' +
+        "WHERE scope_id = ? AND status = 'active' ORDER BY version DESC LIMIT 1"
+      ).get(scope);
       if (row && row.content) {
-        // content 存的是 JSON（narrative / values / boundaries），不是纯文本 ——
-        // 直接塞进 prompt 会把一堆花括号丢给模型，得先摊平
+        // content 存的是 JSON（narrative / values / boundaries / traits），不是纯文本
         let raw = row.content;
         try {
           const o = JSON.parse(raw);
           const parts = [];
           if (o.narrative) parts.push(String(o.narrative));
+          if (Array.isArray(o.traits) && o.traits.length) parts.push('性格：' + o.traits.join('、'));
           if (Array.isArray(o.values) && o.values.length) parts.push('价值：' + o.values.join('、'));
           if (Array.isArray(o.boundaries) && o.boundaries.length) parts.push('边界：' + o.boundaries.join('、'));
           if (parts.length) { raw = parts.join('\n'); }
@@ -75,10 +95,12 @@ export async function readCortex(limit = 6) {
     const memories = [];
     try {
       const rows = db.prepare(
-        "SELECT title, summary, content, importance FROM traces " +
-        "WHERE state IS NULL OR state != 'archived' " +
+        'SELECT title, summary, content, importance FROM traces ' +
+        'WHERE scope_id = ? ' +
+        "  AND (sensitivity IS NULL OR sensitivity != 'secret') " +
+        "  AND (state IS NULL OR state != 'archived') " +
         'ORDER BY importance DESC, created_at DESC LIMIT ?'
-      ).all(Number(limit) || 6);
+      ).all(scope, Number(limit) || 6);
       for (const r of rows) {
         const body = r.summary || r.content || '';
         if (!body) continue;
@@ -94,12 +116,12 @@ export async function readCortex(limit = 6) {
 
     db.close();
     if (!identity && memories.length === 0) {
-      return { ok: false, identity: '', memories: [], note: 'cortex 库在，但没读到人设或记忆（可能是空库）' };
+      return { ok: false, identity: '', memories: [], scope, note: 'scope「' + scope + '」下没读到人设或记忆' };
     }
-    return { ok: true, identity, memories, note: '' };
+    return { ok: true, identity, memories, note: '', scope };
   } catch (e) {
     try { if (db) db.close(); } catch { /* ignore */ }
-    return { ok: false, identity: '', memories: [], note: '读 cortex 失败：' + (e && e.message ? e.message : e) };
+    return { ok: false, identity: '', memories: [], scope, note: '读 cortex 失败：' + (e && e.message ? e.message : e) };
   }
 }
 
@@ -111,7 +133,7 @@ export async function readCortex(limit = 6) {
  * 现在还读根目录，并在 note 里说明「这是所有 profile 共用的一份」——
  * 免得用户以为某个人格的心事是私有的。
  */
-export function readAffection(profile, limit = 8) {
+export function readAffection(profile, limit = 8, opts = {}) {
   if (!existsSync(AFFECTION_DIR)) {
     return { ok: false, bonds: null, memories: [], note: '没找到情感记忆目录（还没启用这个插件？）' };
   }
@@ -119,8 +141,20 @@ export function readAffection(profile, limit = 8) {
   let dir = AFFECTION_DIR;
   let shared = true;
   if (profile) {
-    const sub = join(AFFECTION_DIR, profile);
-    if (existsSync(sub)) { dir = sub; shared = false; }
+    // 净化 profile 名再拼路径（虽然它来自目录名、风险极低）
+    const safeProfile = String(profile).replace(/[^A-Za-z0-9._-]/g, '');
+    const sub = safeProfile ? join(AFFECTION_DIR, safeProfile) : '';
+    if (sub && existsSync(sub)) { dir = sub; shared = false; }
+  }
+  // ⚠️ 那个插件把数据写在根下，所有 profile 共用一份。
+  //    对多人格实验来说，这可能等于「病娇能读到抑郁的心事」——
+  //    默认拒绝，除非显式 opt-in。砚 2026-12-02：note 只是告知，数据照样进了 prompt。
+  if (shared && !(opts && opts.allowShared)) {
+    return {
+      ok: false, bonds: null, memories: [], shared: true,
+      note: '检测到的是所有 profile 共用的一份情感记忆。为避免人格之间互相看见，默认不读；'
+        + '要读请把那个插件改成按 profile 存储，或显式允许共用',
+    };
   }
 
   let bonds = null;

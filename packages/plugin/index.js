@@ -1138,12 +1138,12 @@ const mountRoutes = (server) => {
               sources: [
                 { id: 'builtin', name: '自建记忆库', available: true, canRead: enabled.includes('builtin'),
                   detail: builtinCount + ' 条 · ' + memFile },
-                { id: 'cortex', name: 'Cortex 记忆', available: cortexOk, canRead: cortexOk && enabled.includes('cortex'),
+                { id: 'cortex', name: 'Cortex 记忆', available: cortexOk, canRead: cortexOk && (enabled.includes('cortex') || store.getMemoryGate().allowExternal),
                   detail: cortexOk ? '检测到 cortex.sqlite（' + cortexDb + '）' : '未检测到，需先装 dsh-cortex',
-                  note: enabled.includes('cortex') ? '⚠️ 可切换，但读取适配未实现 —— 切过去她会失忆' : '本版只识别不接入（要接：设 DSH_SOMA_MEMORY_SOURCES）' },
-                { id: 'affection', name: '情感记忆插件（dsh-affection-memory）', available: affectionOk, canRead: affectionOk && enabled.includes('affection'),
+                  note: (enabled.includes('cortex') || store.getMemoryGate().allowExternal) ? '只读：取最新一版 active 人设 + 重要度高的记忆（不含 secret / 其他 scope）' : '要先打开安全闸（或设 DSH_SOMA_MEMORY_SOURCES）' },
+                { id: 'affection', name: '情感记忆插件（dsh-affection-memory）', available: affectionOk, canRead: affectionOk && (enabled.includes('affection') || store.getMemoryGate().allowExternal),
                   detail: affectionOk ? '已安装' : '未安装',
-                  note: enabled.includes('affection') ? '⚠️ 可切换，但读取适配未实现 —— 切过去她会失忆' : '本版只识别不接入（要接：设 DSH_SOMA_MEMORY_SOURCES）' },
+                  note: (enabled.includes('affection') || store.getMemoryGate().allowExternal) ? '只读：关系和最近几条心事。⚠️ 那个插件不区分 profile，默认拒绝读共用那份' : '要先打开安全闸（或设 DSH_SOMA_MEMORY_SOURCES）' },
                 { id: 'none', name: '不接入（只用当前对话历史）', available: true, canRead: enabled.includes('none'), detail: '最轻，不记任何跨会话内容' },
               ],
             });
@@ -1269,6 +1269,8 @@ const mountRoutes = (server) => {
               persona.systemPrompt || '你是一个陪伴型人格，说话自然、简短。',
               persona.traits && persona.traits.length ? '性格：' + persona.traits.join('、') : '',
               persona.speechStyle ? '说话方式：' + persona.speechStyle : '',
+              // 从外部记忆体系借来的「人设模板」—— 2026-12-02 砚指出：之前只赋了值没拼进来，是死代码
+              extIdentity ? '【你可以借用的人格底色（他人设，只读）】\n' + extIdentity : '',
               stateText ? '【你此刻的身体状态】\n' + stateText : '',
               memories.length ? '【你记得的事】\n' + memories.map((m) => '- ' + m.text).join('\n') : '',
               memNote ? memNote : '',

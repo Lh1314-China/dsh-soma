@@ -9,7 +9,26 @@ import assert from 'node:assert';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, readdirSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { __test } from '../index.js';
+
+// ⚠️ 必须在 import 任何 lib 之前把目录指到临时区。
+//    2026-12-02 砚复核实测：这个文件原来没设，跑一次 npm test 就会把真实的
+//    ~/.dsh/dsh-soma/memory-source.json 写成 {source:'builtin',allowExternal:false}
+//    —— 测试污染用户数据，还会静默重置用户选好的记忆源。
+//
+//    注意：**不能用静态 import**。ESM 的 import 会被提升到文件顶部、先于下面两行执行，
+//    那样 DIR 早就被算成真实目录了（我第一次就是这么改的，等于没修）。
+//    必须用动态 import 把「设环境变量」排在「加载模块」之前。
+const SAFE = mkdtempSync(join(tmpdir(), 'soma-sandbox-'));
+process.env.DSH_SOMA_DIR = SAFE;
+process.env.DSH_SOMA_ALLOW_ROOT = SAFE;
+
+const { __test } = await import('../index.js');
+const st = await import('../lib/store.js');
+assert.equal(
+  st.DIR.toLowerCase().startsWith(SAFE.toLowerCase()),
+  true,
+  'DIR 没有落在临时目录里（测试会污染真实用户数据）：' + st.DIR,
+);
 
 const SEED_NAMES = ['a.mp3', 'b.mp3', 'loop-01.mp4', 'art-01.jpg'];
 
@@ -156,7 +175,6 @@ test('seed: assets 里的非媒体文件（.md 等）不会被铺进用户目录
 //   3. 闸开了，切得进去
 // ---------------------------------------------------------------------------
 test('外部记忆：安全闸默认关，关着时切不过去', async () => {
-  const st = await import('../lib/store.js');
   // 干净状态
   st.saveMemoryGate(false);
   assert.equal(st.getMemoryGate().allowExternal, false, '默认必须是关的');
