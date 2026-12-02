@@ -1135,6 +1135,7 @@ const mountRoutes = (server) => {
               ok: true,
               current: store.getMemorySource(),
               allowExternal: store.getMemoryGate().allowExternal,
+                allowSharedAffection: store.getSharedAffection().allowSharedAffection,
               sources: [
                 { id: 'builtin', name: '自建记忆库', available: true, canRead: enabled.includes('builtin'),
                   detail: builtinCount + ' 条 · ' + memFile },
@@ -1180,6 +1181,24 @@ const mountRoutes = (server) => {
           } catch (e) { return deny(res, safeMsg(e), 400); }
         },
       }),
+      // ── 第二个开关：允许读「所有 profile 共用的」情感记忆（默认关）──
+      server.register({
+        kind: 'exact',
+        path: '/__soma/memory-shared',
+        handler: async (req, res) => {
+          if (!guardWrite(req, res)) return undefined;
+          if (req.method === 'GET') return send(res, { ok: true, ...store.getSharedAffection() });
+          if (req.method !== 'PUT') return deny(res, 'method not allowed', 405);
+          try {
+            const body = JSON.parse((await readBody(req)) || '{}');
+            if (typeof body.allowSharedAffection !== 'boolean') {
+              return deny(res, 'allowSharedAffection 必须是 true / false', 400);
+            }
+            return send(res, { ok: true, ...store.saveSharedAffection(body.allowSharedAffection) });
+          } catch (e) { return deny(res, safeMsg(e), 400); }
+        },
+      }),
+
       // ── 外部记忆的安全闸（默认关）──
       server.register({
         kind: 'exact',
@@ -1240,7 +1259,8 @@ const mountRoutes = (server) => {
                   memNote = '（' + r.note + '）';
                 }
               } else {
-                const r = readAffection(store.PROFILE || '', 8);  // 只读：readFileSync
+                const shared = store.getSharedAffection().allowSharedAffection;
+                const r = readAffection(store.PROFILE || '', 8, { allowShared: shared });  // 只读：readFileSync
                 if (r.ok) {
                   memories = r.memories;
                   if (r.bonds) {
@@ -1474,4 +1494,7 @@ export const __test = {
   resetSeries: () => { SERIES = []; },
   defaultState,
   seedAssetsOnce,
+  // 让测试能真调 PUT 路由（guardWrite 要 CSRF；砚 2026-12-02 第三轮：
+  // 闸测试一直没走真路由，就是卡在这里被绕过去的）
+  csrf: CSRF_TOKEN,
 };

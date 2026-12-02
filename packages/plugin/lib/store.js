@@ -556,11 +556,13 @@ export function getMemorySource() {
 
 export function saveMemorySource(source) {
   const s = String(source || 'builtin');
-  // ⚠️ 连同 allowExternal 一起写回，否则改记忆源会把安全闸悄悄重置
+  // ⚠️ 两个开关都要原样带回去，否则改记忆源就会把它们悄悄重置
+  //    （0.6.0 只带了 allowExternal，又踩过一次同类错）
   const prev = readJson(MEMORY_SOURCE_FILE, {});
   writeJson(MEMORY_SOURCE_FILE, {
     source: s,
     allowExternal: prev && prev.allowExternal === true,
+    allowSharedAffection: prev && prev.allowSharedAffection === true,
     updatedAt: Date.now(),
   });
   return s;
@@ -583,7 +585,34 @@ export function saveMemoryGate(allowExternal) {
   writeJson(MEMORY_SOURCE_FILE, {
     source: cur && cur.source ? String(cur.source) : 'builtin',
     allowExternal: !!allowExternal,
+    // ⚠️ 必须保留 allowShared，否则点一下闸就把「共用情感记忆」的授权抹掉了 ——
+    //    和 0.6.0 那个 saveMemorySource 重置闸是同一类错误（砚 2026-12-02 第二轮）。
+    allowSharedAffection: cur && cur.allowSharedAffection === true,
     updatedAt: Date.now(),
   });
   return { allowExternal: !!allowExternal };
+}
+
+/**
+ * 第二个开关：允许读「所有 profile 共用的」那份情感记忆。
+ *
+ * 为什么单独一个：dsh-affection-memory 把数据写在 ~/.dsh/dsh-affection-memory/
+ * 根下、不分 profile，所以读到的是所有人格共用的一份。
+ * 这对多个人格实验意味着「病娇能看见抑郁的心事」——
+ * 所以它必须比 allowExternal 更明确地打开一次，不能顺手带过去。
+ */
+export function getSharedAffection() {
+  const v = readJson(MEMORY_SOURCE_FILE, {});
+  return { allowSharedAffection: v && v.allowSharedAffection === true };
+}
+
+export function saveSharedAffection(allow) {
+  const cur = readJson(MEMORY_SOURCE_FILE, { source: 'builtin' });
+  writeJson(MEMORY_SOURCE_FILE, {
+    source: cur && cur.source ? String(cur.source) : 'builtin',
+    allowExternal: cur && cur.allowExternal === true,
+    allowSharedAffection: !!allow,
+    updatedAt: Date.now(),
+  });
+  return { allowSharedAffection: !!allow };
 }

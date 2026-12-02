@@ -2,7 +2,7 @@
   "name": "dsh-soma-monorepo",
   "private": true,
   "type": "module",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "dsh-soma — body / affect simulation for DSH agents (core + plugin + affection memory)",
   "workspaces": [
     "packages/core",
@@ -10,7 +10,7 @@
     "packages/memory"
   ],
   "scripts": {
-    "test": "node --test \"packages/core/test/*.test.ts\" \"packages/plugin/test/*.test.js\" \"packages/memory/test/*.test.js\"",
+    "test": "node --experimental-strip-types --test \"packages/core/test/*.test.ts\" \"packages/plugin/test/*.test.js\" \"packages/memory/test/*.test.js\"",
     "build": "npm run build --workspaces --if-present"
   },
   "engines": {

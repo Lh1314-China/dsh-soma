@@ -1006,6 +1006,17 @@ window.__ModuleLoader__.load({
         }
         else setMsg('切换失败：' + (r.error || '未知错误'));
       };
+      // 第二个开关：允许读「所有 profile 共用的」情感记忆（默认关）
+      const toggleShared = async () => {
+        const next = !data.allowSharedAffection;
+        const r = await api('PUT', '/__soma/memory-shared', { allowSharedAffection: next });
+        if (r.ok) {
+          setData((d) => ({ ...d, allowSharedAffection: r.allowSharedAffection }));
+          setMsg(r.allowSharedAffection
+            ? '已允许读取共用情感记忆 —— 注意：那份不分 profile，其他人格也能读到同样的内容'
+            : '已关闭共用情感记忆');
+        } else setMsg('改共用开关失败：' + (r.error || '未知错误'));
+      };
       // 安全闸：默认关；打开后允许本 profile 只读地借用外部记忆体系
       const toggleGate = async () => {
         const next = !data.allowExternal;
@@ -1047,6 +1058,33 @@ window.__ModuleLoader__.load({
             '· affection —— 取关系与最近几条心事（只读文件）',
             h('br'),
             '**不改、不写、不回灌**。关掉闸门立刻失效。')),
+
+        // ── 第二个开关：共用情感记忆（只有打开安全闸后才有意义）──
+        h('div', {
+          style: {
+            marginBottom: 16, padding: '12px 14px', borderRadius: 12,
+            border: data.allowSharedAffection ? '1px solid rgba(255,160,160,0.55)' : '1px solid rgba(255,255,255,0.10)',
+            background: data.allowSharedAffection ? 'rgba(255,160,160,0.08)' : 'rgba(10,14,26,0.4)',
+            opacity: data.allowExternal ? 1 : 0.55,
+          },
+        },
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: 10 } },
+            h('input', {
+              type: 'checkbox', checked: !!data.allowSharedAffection,
+              onChange: data.allowExternal ? toggleShared : null,
+              disabled: !data.allowExternal,
+              style: { width: 16, height: 16, cursor: data.allowExternal ? 'pointer' : 'not-allowed' },
+            }),
+            h('span', { style: { fontSize: 13, fontWeight: 600 } }, '也允许读「共用的」情感记忆'),
+            data.allowSharedAffection
+              ? h('span', { style: { fontSize: 10, padding: '1px 6px', borderRadius: 5, background: 'rgba(255,160,160,0.9)', color: '#2a0505' } }, '已打开')
+              : h('span', { style: { fontSize: 10, padding: '1px 6px', borderRadius: 5, background: 'rgba(255,255,255,0.12)', color: 'rgba(255,255,255,0.7)' } }, '默认关')),
+          h('div', { style: { fontSize: 11, opacity: 0.65, marginTop: 6, lineHeight: 1.7 } },
+            'dsh-affection-memory 把数据写在共用目录、**不分 profile**。',
+            h('br'),
+            '打开这项 = 本 profile 也读那一份 —— 也就是说，**其他人格看到的心事，这个人格也会看到**。',
+            h('br'),
+            '做多人格实验时建议保持关闭。需要先打开上面的安全闸。')),
 
         (data.sources || []).map((src) => {
           const on = data.current === src.id;
