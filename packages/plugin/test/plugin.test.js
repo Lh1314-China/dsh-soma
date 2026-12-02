@@ -56,7 +56,7 @@ test('apply 注册工具、注入、路由', () => {
   assert.deepEqual(names, ['soma_event', 'soma_render', 'soma_state']);
   assert.equal(seen.sections.length, 1, 'should register one prompt section');
   assert.equal(seen.sections[0].name, 'soma/body');
-  assert.equal(seen.routes.length, 20, 'should mount 20 routes (state/event/series/asset + persona/memory/memory-item/llm/conversations/conversation/chat + assets/wallpaper/bgm/upload + voice/tts/voice-audio)');
+  assert.equal(seen.routes.length, 21, 'should mount 21 routes (state/event/series/asset + persona/memory/memory-item/llm/conversations/conversation/chat + assets/wallpaper/bgm/upload + voice/tts/voice-audio + memory-sources/memory-source/memory-gate)');
   assert.ok(seen.routes.some((r) => r.path === '/__soma/state'));
   assert.ok(seen.routes.some((r) => r.path === '/__soma/event'));
   assert.ok(seen.routes.some((r) => r.path === '/__soma/asset'));

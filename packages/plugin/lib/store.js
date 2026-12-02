@@ -25,7 +25,7 @@ function detectProfile() {
 }
 
 export const BASE_DIR = join(homedir(), '.dsh', 'dsh-soma');
-const PROFILE = detectProfile();
+export const PROFILE = detectProfile();
 export const DIR = process.env.DSH_SOMA_DIR
   || (PROFILE ? join(BASE_DIR, PROFILE) : BASE_DIR);
 
@@ -556,6 +556,34 @@ export function getMemorySource() {
 
 export function saveMemorySource(source) {
   const s = String(source || 'builtin');
-  writeJson(MEMORY_SOURCE_FILE, { source: s, updatedAt: Date.now() });
+  // ⚠️ 连同 allowExternal 一起写回，否则改记忆源会把安全闸悄悄重置
+  const prev = readJson(MEMORY_SOURCE_FILE, {});
+  writeJson(MEMORY_SOURCE_FILE, {
+    source: s,
+    allowExternal: prev && prev.allowExternal === true,
+    updatedAt: Date.now(),
+  });
   return s;
+}
+
+/**
+ * 外部记忆的**安全闸**（2026-12-02 加，默认关）。
+ *
+ * 关着的时候，cortex / affection 一律读不到 —— 哪怕在界面上选中了它们。
+ * 打开它等于授权：这个人格可以去读「别人（比如汐儿）的记忆体系」，
+ * 只读、不改、不写回。默认关是因为这件事应该是一次清醒的选择，不是默认状态。
+ */
+export function getMemoryGate() {
+  const v = readJson(MEMORY_SOURCE_FILE, {});
+  return { allowExternal: v && v.allowExternal === true };
+}
+
+export function saveMemoryGate(allowExternal) {
+  const cur = readJson(MEMORY_SOURCE_FILE, { source: 'builtin' });
+  writeJson(MEMORY_SOURCE_FILE, {
+    source: cur && cur.source ? String(cur.source) : 'builtin',
+    allowExternal: !!allowExternal,
+    updatedAt: Date.now(),
+  });
+  return { allowExternal: !!allowExternal };
 }

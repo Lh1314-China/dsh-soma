@@ -79,8 +79,8 @@ async function csrf() {
 
 const LOCAL = 'http://127.0.0.1:12345';
 
-test('路由表齐了（20 个）', () => {
-  assert.equal(seen.routes.length, 20);
+test('路由表齐了（21 个）', () => {
+  assert.equal(seen.routes.length, 21);
   for (const p of ['/__soma/state', '/__soma/persona', '/__soma/memory', '/__soma/conversation', '/__soma/chat', '/__soma/assets', '/__soma/wallpaper', '/__soma/bgm', '/__soma/upload', '/__soma/voice']) {
     assert.ok(route(p), '缺少路由 ' + p);
   }

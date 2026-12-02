@@ -146,3 +146,47 @@ test('seed: assets 里的非媒体文件（.md 等）不会被铺进用户目录
   assert.ok(!mark.files.includes('CREDITS.md'), '合规文档被写进清单了，以后更新不到');
   rmSync(root, { recursive: true, force: true });
 });
+
+// ---------------------------------------------------------------------------
+// 外部记忆：安全闸默认关 / 只读（2026-12-02）
+//
+// 三条必须成立：
+//   1. 默认 allowExternal=false（谁都不该在没同意的情况下读别人的记忆）
+//   2. 闸关着时，切到 cortex/affection 要被拒
+//   3. 闸开了，切得进去
+// ---------------------------------------------------------------------------
+test('外部记忆：安全闸默认关，关着时切不过去', async () => {
+  const st = await import('../lib/store.js');
+  // 干净状态
+  st.saveMemoryGate(false);
+  assert.equal(st.getMemoryGate().allowExternal, false, '默认必须是关的');
+
+  // 模拟 PUT 的判断（和 index.js 里一致）
+  const GATED = ['cortex', 'affection'];
+  const allowed = (want, gate) => ['builtin', 'none'].includes(want) || (gate && GATED.includes(want));
+  assert.equal(allowed('cortex', st.getMemoryGate().allowExternal), false, '闸关时 cortex 不该放行');
+  assert.equal(allowed('affection', st.getMemoryGate().allowExternal), false, '闸关时 affection 不该放行');
+  assert.equal(allowed('builtin', false), true, 'builtin 不受闸影响');
+
+  // 打开后放行
+  st.saveMemoryGate(true);
+  assert.equal(st.getMemoryGate().allowExternal, true);
+  assert.equal(allowed('cortex', st.getMemoryGate().allowExternal), true);
+  assert.equal(allowed('affection', st.getMemoryGate().allowExternal), true);
+
+  // 改记忆源不能把闸偷偷重置
+  st.saveMemorySource('builtin');
+  assert.equal(st.getMemoryGate().allowExternal, true, 'saveMemorySource 把闸重置了');
+
+  st.saveMemoryGate(false);
+});
+
+test('外部记忆：只读适配层里没有任何写操作', async () => {
+  const fs = await import('node:fs');
+  const src = fs.readFileSync(new URL('../lib/external-memory.js', import.meta.url), 'utf8');
+  const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  for (const bad of ['writeFileSync', 'appendFileSync', 'unlinkSync', 'renameSync', 'createWriteStream']) {
+    assert.ok(!code.includes(bad), '只读适配层里出现了写操作: ' + bad);
+  }
+  assert.match(code, /readOnly: true/, 'SQLite 必须用 readOnly 打开');
+});

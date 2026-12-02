@@ -7,6 +7,7 @@ import { join, dirname, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkdirSync, existsSync, readFileSync, writeFileSync, renameSync, readdirSync, statSync, copyFileSync, unlinkSync, lstatSync } from 'node:fs';
 import * as store from './lib/store.js';
+import { readCortex, readAffection } from './lib/external-memory.js';
 
 export const name = 'dsh-soma';
 export const inject = ['tools', 'systemPrompt'];
@@ -1133,6 +1134,7 @@ const mountRoutes = (server) => {
             return send(res, {
               ok: true,
               current: store.getMemorySource(),
+              allowExternal: store.getMemoryGate().allowExternal,
               sources: [
                 { id: 'builtin', name: '自建记忆库', available: true, canRead: enabled.includes('builtin'),
                   detail: builtinCount + ' 条 · ' + memFile },
@@ -1164,13 +1166,34 @@ const mountRoutes = (server) => {
             //   DSH_SOMA_MEMORY_SOURCES=builtin,none,cortex,affection
             // 大小写归一 + 空白项过滤 + 空列表回退默认（砚 2026-12-02 的三条边界）
             const readable = allowedSources();
+            const gateNow = store.getMemoryGate();
             const want = String(body.source || '').trim().toLowerCase();
-            if (!readable.includes(want)) {
+            // 安全闸打开时，cortex / affection 也可以切 —— 它们走只读适配层（external-memory.js）
+            const GATED = ['cortex', 'affection'];
+            const permitted = readable.includes(want) || (gateNow.allowExternal && GATED.includes(want));
+            if (!permitted) {
               return deny(res, '该记忆源未启用（当前允许：' + readable.join(' / ')
-                + '）。要接入请在环境变量 DSH_SOMA_MEMORY_SOURCES 里显式列出', 400);
+                + '）。外部记忆要么在环境变量 DSH_SOMA_MEMORY_SOURCES 里列出，要么在页面上把安全闸打开', 400);
             }
             const cur = store.saveMemorySource(want);
             return send(res, { ok: true, current: cur });
+          } catch (e) { return deny(res, safeMsg(e), 400); }
+        },
+      }),
+      // ── 外部记忆的安全闸（默认关）──
+      server.register({
+        kind: 'exact',
+        path: '/__soma/memory-gate',
+        handler: async (req, res) => {
+          if (!guardWrite(req, res)) return undefined;
+          if (req.method === 'GET') return send(res, { ok: true, ...store.getMemoryGate() });
+          if (req.method !== 'PUT') return deny(res, 'method not allowed', 405);
+          try {
+            const body = JSON.parse((await readBody(req)) || '{}');
+            if (typeof body.allowExternal !== 'boolean') {
+              return deny(res, 'allowExternal 必须是 true / false', 400);
+            }
+            return send(res, { ok: true, ...store.saveMemoryGate(body.allowExternal) });
           } catch (e) { return deny(res, safeMsg(e), 400); }
         },
       }),
@@ -1194,10 +1217,46 @@ const mountRoutes = (server) => {
             const persona = store.getPersona();
             // 按用户选的记忆源取上下文（默认 builtin）
             const memSource = store.getMemorySource();
-            const memories = memSource === 'builtin' ? store.recallForPrompt(8) : [];
-            const memNote = memSource === 'builtin' ? ''
-              : memSource === 'none' ? '（本次对话不接入任何长期记忆）'
-              : '（记忆源 ' + memSource + ' 暂未接入读取，只用当前对话历史）';
+            const gate = store.getMemoryGate();          // 外部记忆安全闸（默认关）
+            let memories = [];
+            let memNote = '';
+            let extIdentity = '';                        // 外部人设模版（只用于拼 prompt，不落盘）
+
+            if (memSource === 'builtin') {
+              memories = store.recallForPrompt(8);
+            } else if (memSource === 'none') {
+              memNote = '（本次对话不接入任何长期记忆）';
+            } else if (memSource === 'cortex' || memSource === 'affection') {
+              if (!gate.allowExternal) {
+                // 安全闸关着：明确说清楚，不静默降级
+                memNote = '（外部记忆的安全闸关着，读不到 ' + memSource
+                  + ' —— 去「记忆源」页把开关打开）';
+              } else if (memSource === 'cortex') {
+                const r = await readCortex(6);           // 只读：SQLite readOnly
+                if (r.ok) {
+                  extIdentity = r.identity;
+                  memories = r.memories;
+                } else {
+                  memNote = '（' + r.note + '）';
+                }
+              } else {
+                const r = readAffection(store.PROFILE || '', 8);  // 只读：readFileSync
+                if (r.ok) {
+                  memories = r.memories;
+                  if (r.bonds) {
+                    try {
+                      memNote = '（关系：' + JSON.stringify(r.bonds).slice(0, 200) + '）' + (r.note || '');
+                    } catch { memNote = r.note || ''; }
+                  } else {
+                    memNote = r.note || '';
+                  }
+                } else {
+                  memNote = '（' + r.note + '）';
+                }
+              }
+            } else {
+              memNote = '（记忆源 ' + memSource + ' 不认识，只用当前对话历史）';
+            }
             const stateText = SOMA ? SOMA.render({ lang, mode: 'body' }) : '';
 
             store.appendMessage(convId, 'user', text);

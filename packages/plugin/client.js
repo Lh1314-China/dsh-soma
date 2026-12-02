@@ -985,9 +985,12 @@ window.__ModuleLoader__.load({
       }, []);
       useEffect(() => { load(); }, [load]);
       const pick = async (src) => {
-        // 只允许切到「真能读」的源：切到只识别不接入的，会让她静默失忆且持久化
-        if (!src.canRead) {
-          setMsg('「' + src.name + '」本版只识别不接入，切过去她会读不到任何记忆 —— 已阻止');
+        // 外部源（cortex / affection）要么走环境变量白名单，要么把安全闸打开
+        const mustGate = src.id === 'cortex' || src.id === 'affection';
+        if (!src.canRead && !(mustGate && data.allowExternal)) {
+          setMsg(mustGate
+            ? '「' + src.name + '」需要先把上面的安全闸打开（只读，不会改也不会写）'
+            : '「' + src.name + '」当前不可用');
           return;
         }
         if (!src.available) {
@@ -997,17 +1000,54 @@ window.__ModuleLoader__.load({
         const r = await api('PUT', '/__soma/memory-source', { source: src.id });
         if (r.ok) {
           setData((d) => ({ ...d, current: r.current }));
-          // ⚠️ 切成功 ≠ 能用：读取适配还没实现，内置库以外的源切过去她读不到记忆（砚 2026-12-02）
           setMsg(r.current === 'builtin' || r.current === 'none'
             ? '已切到「' + src.name + '」'
-            : '已切到「' + src.name + '」，但读取适配未实现 —— 她现在读不到这个源里的记忆');
+            : '已切到「' + src.name + '」（只读：读她的人设和核心记忆，不会改对方）');
         }
         else setMsg('切换失败：' + (r.error || '未知错误'));
+      };
+      // 安全闸：默认关；打开后允许本 profile 只读地借用外部记忆体系
+      const toggleGate = async () => {
+        const next = !data.allowExternal;
+        const r = await api('PUT', '/__soma/memory-gate', { allowExternal: next });
+        if (r.ok) {
+          setData((d) => ({ ...d, allowExternal: r.allowExternal }));
+          setMsg(r.allowExternal
+            ? '安全闸已打开：现在可以只读地读 cortex / affection 的人设与核心记忆（不改、不写）'
+            : '安全闸已关闭：外部记忆一律读不到');
+        } else setMsg('改闸失败：' + (r.error || '未知错误'));
       };
       if (err) return h('div', { style: { padding: 20, fontSize: 13, color: 'rgba(255,150,150,0.95)' } }, '读取失败：' + err);
       if (!data) return h('div', { style: { padding: 20, opacity: 0.6, fontSize: 13 } }, '检测中…');
       return h('div', { style: { flex: 1, minHeight: 0, overflow: 'auto', padding: '14px 18px', fontSize: 13 } },
-        h('div', { style: { fontSize: 12, opacity: 0.65, lineHeight: 1.6, marginBottom: 14 } }, '她说话时，会从哪套记忆里想起事情。标「只识别不接入」的是检测到了、但本版还没接上读取。'),
+        h('div', { style: { fontSize: 12, opacity: 0.65, lineHeight: 1.6, marginBottom: 14 } }, '她说话时，会从哪套记忆里想起事情。外部记忆（cortex / affection）要先把下面的安全闸打开。'),
+
+        // ── 安全闸（默认关）──
+        h('div', {
+          style: {
+            marginBottom: 16, padding: '12px 14px', borderRadius: 12,
+            border: data.allowExternal ? '1px solid rgba(255,190,120,0.55)' : '1px solid rgba(255,255,255,0.10)',
+            background: data.allowExternal ? 'rgba(255,190,120,0.08)' : 'rgba(10,14,26,0.4)',
+          },
+        },
+          h('div', { style: { display: 'flex', alignItems: 'center', gap: 10 } },
+            h('input', {
+              type: 'checkbox', checked: !!data.allowExternal, onChange: toggleGate,
+              style: { width: 16, height: 16, cursor: 'pointer' },
+            }),
+            h('span', { style: { fontSize: 13, fontWeight: 600 } }, '允许读取外部记忆'),
+            data.allowExternal
+              ? h('span', { style: { fontSize: 10, padding: '1px 6px', borderRadius: 5, background: 'rgba(255,190,120,0.9)', color: '#2a1a05' } }, '已打开')
+              : h('span', { style: { fontSize: 10, padding: '1px 6px', borderRadius: 5, background: 'rgba(255,255,255,0.12)', color: 'rgba(255,255,255,0.7)' } }, '默认关')),
+          h('div', { style: { fontSize: 11, opacity: 0.65, marginTop: 6, lineHeight: 1.7 } },
+            '打开后，这个人格可以**只读**地借用别人的记忆体系：',
+            h('br'),
+            '· cortex —— 取最新一版人设 + 重要度最高的几条记忆（SQLite 以只读模式打开，写会被数据库拒绝）',
+            h('br'),
+            '· affection —— 取关系与最近几条心事（只读文件）',
+            h('br'),
+            '**不改、不写、不回灌**。关掉闸门立刻失效。')),
+
         (data.sources || []).map((src) => {
           const on = data.current === src.id;
           return h('div', {
