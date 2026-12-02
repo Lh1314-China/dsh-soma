@@ -3,7 +3,7 @@ import { shouldRemember, isEngineering } from './lib/core/memory.js';
 import { randomUUID, createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { homedir, tmpdir as osTmpdir } from 'node:os';
-import { join, dirname } from 'node:path';
+import { join, dirname, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkdirSync, existsSync, readFileSync, writeFileSync, renameSync, readdirSync, statSync, copyFileSync, unlinkSync, lstatSync } from 'node:fs';
 import * as store from './lib/store.js';
@@ -34,6 +34,18 @@ const ASSETS_DIR = join(DIR, 'assets');
  *   4. 单个文件复制失败留一行痕，不静默。
  */
 const RENAMES = [['star-maid.jpg', 'art-04.jpg']]; // 同一张图的历史别名 → 新名
+
+/**
+ * 只铺这些扩展名。不在表里的一律跳过 ——
+ * 防止以后有人往 assets/ 里放 README.md / CREDITS.md / 许可证说明之类，
+ * 被当成「素材」铺进用户的 assets 目录、还写进 .seeded.json
+ * （那样合规文档会被冻结在用户第一次安装的那一版，永远更新不到）。
+ */
+const SEED_MEDIA_EXT = new Set([
+  '.mp3', '.wav', '.ogg', '.m4a', '.flac', '.aac',
+  '.mp4', '.webm', '.mov',
+  '.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg',
+]);
 
 function seedAssetsOnce(opts) {
   try {
@@ -85,6 +97,10 @@ function seedAssetsOnce(opts) {
     const added = [];
     let changed = false;
     for (const n of readdirSync(SEED)) {
+      if (!SEED_MEDIA_EXT.has(extname(n).toLowerCase())) {
+        // 非媒体文件（.md / .txt / 许可证说明…）不铺：它们属于包里，不属于用户素材目录
+        continue;
+      }
       if (done.includes(n)) continue;                 // 铺过就不动（用户删了也不塞回来）
       const dst = join(ASSETS_DIR_, n);
       if (existsSync(dst)) { done.push(n); changed = true; continue; }  // 用户自己已经有同名文件

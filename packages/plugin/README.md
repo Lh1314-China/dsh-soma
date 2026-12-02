@@ -205,4 +205,8 @@ export DSH_SOMA_MEMORY_SOURCES=builtin,none,cortex,affection
 **代码**：MIT。
 
 **素材（`assets/` 下那 12 件）不在 MIT 范围内** —— 它们各有各的来源和条件，
-逐项写在 [`assets/CREDITS.md`](assets/CREDITS.md) 里。再分发这个包之前请先读那一页。
+逐项写在 [`docs/CREDITS.md`](docs/CREDITS.md) 里。再分发这个包之前请先读那一页。
+
+> **清单读坏之后会发生什么**：插件会整次跳过、一张素材都不补（宁可少补，也不把你删掉的复活），
+> 控制台会打一行 `[soma] .seeded.json 读不动…`。**恢复方法是删掉那个文件** ——
+> 下次启动会按「恢复出厂素材」处理，把包里 12 件全部重新铺一遍（包括你之前删掉的）。

@@ -31,9 +31,9 @@
 
 | 文件 | 时长 | 说明 |
 |---|---|---|
-| `loop-01.mp4` | 15s | AI 生成，hevc 720p |
-| `loop-02.mp4` | 15s | AI 生成，hevc 720p |
-| `loop-03.mp4` | 10s | AI 生成，hevc 720p |
+| `loop-01.mp4` | 10.1s | AI 生成，hevc 720p |
+| `loop-02.mp4` | 15.1s | AI 生成，hevc 720p |
+| `loop-03.mp4` | 15.1s | AI 生成，hevc 720p |
 
 **来源**：AI 生成的循环动画，不是拍摄的。
 

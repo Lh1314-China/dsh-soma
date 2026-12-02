@@ -129,3 +129,20 @@ test('seed: 老用户的 star-maid.jpg → art-04.jpg 改名，不补成两份',
   assert.deepStrictEqual(r.added, [], '改名不算「新铺」，不该再复制一份');
   rmSync(root, { recursive: true, force: true });
 });
+
+test('seed: assets 里的非媒体文件（.md 等）不会被铺进用户目录', () => {
+  const root = mkdtempSync(join(tmpdir(), 'soma-seed-'));
+  const dir = join(root, 'profile');
+  const seed = join(root, 'seed-assets');
+  mkdirSync(join(dir, 'assets'), { recursive: true });
+  mkdirSync(seed, { recursive: true });
+  writeFileSync(join(seed, 'a.mp3'), 'x');
+  writeFileSync(join(seed, 'CREDITS.md'), 'license text');   // 曾被当成素材铺出去
+  const r = __test.seedAssetsOnce({ dir, seed });
+  const files = readdirSync(join(dir, 'assets'));
+  assert.deepStrictEqual(files, ['a.mp3'], 'non-media 文件被铺进用户目录了');
+  assert.deepStrictEqual(r.added, ['a.mp3']);
+  const mark = JSON.parse(readFileSync(join(dir, '.seeded.json'), 'utf8'));
+  assert.ok(!mark.files.includes('CREDITS.md'), '合规文档被写进清单了，以后更新不到');
+  rmSync(root, { recursive: true, force: true });
+});
