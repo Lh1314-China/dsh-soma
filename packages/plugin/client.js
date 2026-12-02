@@ -364,7 +364,7 @@ window.__ModuleLoader__.load({
       const preview = async (voiceId) => {
         setBusy(true); setMsg('试听中…');
         try {
-          const r = await api('POST', '/__soma/tts', { text: '喂，听得到我吗？我是汐儿。', voice: voiceId });
+          const r = await api('POST', '/__soma/tts', { text: '你好，能听清我的声音吗？', voice: voiceId });
           if (!r.ok) { setMsg('试听失败：' + (r.error || '未知')); return; }
           setMsg('');
           const a = new Audio(r.url);
@@ -757,7 +757,8 @@ window.__ModuleLoader__.load({
         h(DropZone, {
           accept: 'audio/*,.mp3,.wav,.ogg,.m4a,.flac,.aac',
           label: '把歌拖到这里（或点一下选文件），会自动收进 assets/',
-          onImported: (files) => { load(); if (files.length === 1) put({ name: files[0].name, enabled: true }); },
+          // 只选中，不自动播（2026-12-02 修正）：拖进来就出声会吓人，而且 enabled 会持久化
+          onImported: (files) => { load(); if (files.length === 1) put({ name: files[0].name }); },
         }),
         h('div', { style: { display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14, flexWrap: 'wrap' } },
           h('button', {
@@ -1045,7 +1046,7 @@ window.__ModuleLoader__.load({
         try {
           const r = await api('PUT', '/__soma/voice', { enabled: next });
           if (!r.ok) { setTtsOn(!next); setTtsNote('开关没存上：' + (r.error || '未知')); return; }
-          if (next) { setTtsNote('开着呢，她每句回复都会念'); speak('汐儿在。'); }
+          if (next) { setTtsNote('开着呢，她每句回复都会念'); speak('我在。'); }
           else { setTtsNote('已关'); try { if (audioRef.current) audioRef.current.pause(); } catch { /* ignore */ } }
         } catch (e) { setTtsOn(!next); setTtsNote('开关出错：' + ((e && e.message) || e)); }
       }, [ttsOn, speak]);
@@ -1514,7 +1515,7 @@ window.__ModuleLoader__.load({
     // 语音识别会把名字听岔（同音字）。这张表是**纠错用的**，默认**空**：
     // 每个人设的名字不一样，写死别人的名字对别人没用，还可能把正常句子改坏。
     // 想纠正就按 [正则, 正确写法] 往里加，例如：
-    //   [/(希|昔|西)儿/g, '汐儿']
+    //   [/(希|昔|西)儿/g, '小汐']
     const V_NAME_FIXES = [
     ];
     function vFixNames(text) {

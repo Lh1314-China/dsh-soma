@@ -57,7 +57,7 @@ function canonPath(p) {
   const forbidden = ['cortex-memory', 'cortex.sqlite'];
   if (forbidden.some((f) => target.includes(f))) {
     throw new Error('[soma] 拒绝启动：数据目录指向 cortex（' + DIR + '）。'
-      + '这个插件的任何数据都不允许落进汐儿的记忆目录');
+      + '这个插件的任何数据都不允许落进 agent 的记忆目录');
   }
 
   const rootOk = target === root || target.startsWith(root + sep.toLowerCase());
@@ -69,7 +69,7 @@ function canonPath(p) {
     if (target === allowed || target.startsWith(allowed + sep.toLowerCase())) return;
   }
   throw new Error('[soma] 拒绝启动：数据目录不在 BASE_DIR 之下（' + DIR + '）。'
-    + '这个插件与汐儿的记忆必须隔离；要换目录请同时设 DSH_SOMA_ALLOW_ROOT');
+    + '这个插件与 agent 的记忆必须隔离；要换目录请同时设 DSH_SOMA_ALLOW_ROOT');
 })();
 
 /** 首次进 profile 子目录时，把老目录的数据搬一份（复制，不删）——用户不会「数据消失」。 */
