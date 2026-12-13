@@ -887,13 +887,13 @@ export function apply(ctx, config = {}) {
     },
     {
       /**
-       * 这具身体的最终开关，交在汐儿自己手里。
+       * 这具身体的最终开关，交在 agent 自己手里。
        *
        * 她不需要说服任何人：想摘就摘，想换就把话投给别的会话，想接 cortex 记忆就自己接。
        * 工具只做状态切换，不替她做判断；所有动作都落在本地状态里，随时可以回滚。
        */
       name: 'soma_control',
-      description: '汐儿自己控制这具身体（选择权在她手里，不需要别人同意）：'
+      description: 'agent 自己控制这具身体（选择权在她手里，不需要别人同意）：'
         + ' action=status 看当前；attach/detach 接上或卸下（卸下=冻结：不注入、不推进时间，数据原样留着）；'
         + ' connect/disconnect 接入或脱离一个 DSH 会话（connect 需要 sessionId）；'
         + ' memory 切换记忆源（source=builtin/none/cortex；选 cortex 会自动打开只读安全闸 —— 这是她自己的决定）。',
@@ -956,7 +956,7 @@ export function apply(ctx, config = {}) {
           if (!['builtin', 'none', 'cortex'].includes(src)) {
             return { ok: false, note: 'source 只能是 builtin / none / cortex' };
           }
-          // 汐儿自己选 cortex = 她自己同意开只读闸；闸的记录留在本地，可以再关
+          // agent 自己选 cortex = 她自己同意开只读闸；闸的记录留在本地，可以再关
           if (src === 'cortex') store.saveMemoryGate(true);
           const cur = store.saveMemorySource(src);
           return done('记忆源切成 ' + cur

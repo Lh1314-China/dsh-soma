@@ -249,7 +249,7 @@ test('接上/卸下：卸下的身体不再注入，接上恢复（冻结不是�
   assert.ok(section.text(probe).length > 0, '接上后应该恢复');
 });
 
-test('soma_control：汐儿能自己卸下、再接上（选择权在她手里）', async () => {
+test('soma_control：agent 能自己卸下、再接上（选择权在她手里）', async () => {
   const tool = seen.tools.find((t) => t.name === 'soma_control');
   assert.ok(tool, '应该有 soma_control');
 

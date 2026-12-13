@@ -6,6 +6,15 @@
 
 装 `dsh-soma` 一个就够了 —— 内核已经并进包里，不需要单独装别的。
 
+## 谁能用（兼容性）
+
+- DSH `>=0.2.1-rc.2 <0.5.0`；Node `>=22.13`。
+  - cortex 只读依赖 `node:sqlite`：Node 22.5–22.12 要加 `--experimental-sqlite`；再低就只是「读不到 cortex」，不会崩。
+- **零 npm 依赖**，不联网（例外：你在「接入」页填的模型接口、语音合成走 edge-tts）。
+- **默认什么都不注入**（`targets: []`）：装上不会动你已有的会话。
+- 路径都能覆盖：`DSH_SOMA_DIR`（数据目录）、`DSH_SOMA_CORTEX_DB`（cortex 库）、`DSH_SOMA_AFFECTION_DIR`（情感记忆目录）。
+- Windows / macOS / Linux 都走 `node:path`，不写死盘符。
+
 ## 快速开始
 
 ```bash

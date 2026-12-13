@@ -16,8 +16,11 @@ import { join } from 'node:path';
 import { homedir } from 'node:os';
 
 const HOME = homedir();
-export const CORTEX_DB = join(HOME, '.dsh', 'cortex-memory', 'cortex.sqlite');
-export const AFFECTION_DIR = join(HOME, '.dsh', 'dsh-affection-memory');
+// 路径可覆盖：别人的 cortex 不一定装在 ~/.dsh 下（发布版兼容，2026-12-13）
+export const CORTEX_DB = process.env.DSH_SOMA_CORTEX_DB
+  || join(HOME, '.dsh', 'cortex-memory', 'cortex.sqlite');
+export const AFFECTION_DIR = process.env.DSH_SOMA_AFFECTION_DIR
+  || join(HOME, '.dsh', 'dsh-affection-memory');
 
 /** 每条记忆截断到这么长，防止一条长文把上下文吃光。 */
 const MAX_ITEM = 220;

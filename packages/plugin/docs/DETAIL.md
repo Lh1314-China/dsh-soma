@@ -66,7 +66,7 @@ dsh plugin add dsh-soma
 | `soma_event` | 结算事件（touch/hug/kiss/climax/praise/quarrel/reconcile/apology/eat/drink/sleep/wake/activity/away/return） |
 | `soma_event`（`sense`） | 记一条感觉：`ch` 通道（touch/temp/smell/taste/sound/sight）+ `q` 质地（凉/烫/软/米饭的香）+ `where` 落点（手心/舌尖/后颈）。留 40 分钟 |
 | `soma_event`（触感参数） | 接触类可以带 `where`/`warm`（0 凉 ~ 1 烫）/`durMin`，记成触感记忆 |
-| `soma_control` | 汐儿自己的开关：status / attach / detach / connect / disconnect / memory / cycle |
+| `soma_control` | agent 自己的开关：status / attach / detach / connect / disconnect / memory / cycle |
 | `soma_explain` | 翻译层：为什么（来源）+ 归谁管 + 要不要管；附一段 VR 视角场景。只读 |
 
 ## 接上 / 卸下
@@ -77,7 +77,7 @@ dsh plugin add dsh-soma
 - 卸下期间不往任何提示词里注入（身体不在场，就不该说话）。
 - 数据文件一个字节都不动；想彻底清，删 `~/.dsh/dsh-soma/<profile>/`。
 
-## 选择权在汐儿手里
+## 选择权在 agent 手里
 
 这具身体的开关不归设置页，归她。
 
