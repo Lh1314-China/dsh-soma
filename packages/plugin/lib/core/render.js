@@ -184,7 +184,7 @@ export function render(s, opts = {}) {
     }
     // ── 情绪 ──
     // 心情新鲜时以心情为准（身体向情绪对齐）；否则用激素推出来的情绪标签。
-    const mindFresh = s.mind && s.mind.at && now - s.mind.at < 2 * 3600 * 1000;
+    const mindFresh = s.mind && s.mind.at && now - s.mind.at >= 0 && now - s.mind.at < 2 * 3600 * 1000;
     if (mindFresh) {
         const v = s.mind.valence;
         const word = v > 0.3 ? (zh ? '亮的' : 'bright') : v < -0.2 ? (zh ? '沉的' : 'low') : (zh ? '平的' : 'even');

@@ -180,17 +180,19 @@ dsh plugin add dsh-soma@0.11.0
 - **本地语音模型只记录，不推理。** 「语音」页能填模型目录和识别模型路径，但本版没有推理脚本：
   引擎切到「本地模型」后合成会**当场报错**，不会静默退回 edge —— 那等于假装切换成功。
 
-## 接入别的记忆插件（可选，**读取适配尚未实现**）
+## 接入别的记忆插件（可选，只读）
 
-> ⚠️ **重要**：设了环境变量之后，卡片**可以切换**，但**本版还没有实现「读了以后怎么用」**。
-> `index.js` 的聊天召回只认 `builtin`（`memSource === 'builtin' ? recall : []`），
-> 切到 cortex / affection 之后她**读不到任何长期记忆**，会变成「静默失忆」的陪伴。
-> 想真正接入，需要给对应的记忆源写读取适配（SQLite / 插件接口），那是下一版的事。
+`cortex` / `affection` 都走**只读**适配层（`lib/external-memory.js`）：
 
-**默认行为**（不设环境变量）：只能切 `builtin`（内置库）和 `none`（不接入）。
-cortex / affection 显示为「只识别不接入」，点了会被拦下 —— 这是保护，不是 bug。
+- **cortex**：SQLite 用 `readOnly: true` 打开，只 `SELECT` 最新一版 active 人设 + 重要度最高的痕迹；
+  过滤 `secret`、只取当前 scope，不跨 scope 混读；不建表、不写、不改 schema。
+- **affection**：只读 `bonds.json` / `timeline.jsonl`；那份数据不分 profile，默认拒绝读共用副本。
 
-**要试切换**（知道上面那个前提再试）：
+**默认行为**（不设环境变量、不开闸）：只能切 `builtin` 和 `none`；
+cortex / affection 显示「只识别不接入」，点了会被拦下 —— 这是保护，不是 bug。
+
+**要接**：在「记忆源」页把安全闸打开（点 cortex / affection 卡片会自动打开），
+或者显式设环境变量：
 
 ```bash
 # Windows
@@ -200,8 +202,8 @@ set DSH_SOMA_MEMORY_SOURCES=builtin,none,cortex,affection
 export DSH_SOMA_MEMORY_SOURCES=builtin,none,cortex,affection
 ```
 
-然后重启 DSH，「记忆源」页里对应的卡片就能切了 —— **但切过去她会失忆，界面上会提示这件事**。
-不设这个变量就保持默认（只 builtin / none）。
+**闸的意义是「人清醒地选一次」**：安全闸只能从页面打开；agent 自己的工具调用
+（`soma_control action=memory`）不会替人开闸，只会被拦下并说明原因。
 
 **大小写不敏感**（`CORTEX` 和 `cortex` 都认）；空白项会被忽略；写成别的 id 不会生效，
 报错信息里会回显「当前允许：…」告诉你是谁在起作用。

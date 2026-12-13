@@ -63,6 +63,28 @@ test('身体向情绪对齐：mind 把 affect.valence 拉过去', () => {
   assert.ok(s.state.affect.valence > before, '心情亮起来，身体该跟着亮');
 });
 
+test('砚复审 P0：mind 负值真的往下带（clamp 不能默认 [0,1]）', () => {
+  const t0 = Date.now();
+  const s = new Soma({ now: t0, seed: 3 });
+  const before = s.state.affect.valence;
+  s.react({ type: 'mood', valence: -0.9, arousal: 0.5 }, t0 + 1000);
+  // mind=-0.9 时 affect 必须往负方向走，不能被 clamp 成 0 再拉回中性
+  assert.ok(s.state.affect.valence < before, `mind=-0.9 应把身体往下带（实际 ${s.state.affect.valence.toFixed(3)}，之前 ${before.toFixed(3)}）`);
+});
+
+test('砚复审 P0：卸下时不结算事件，也不补算空档', () => {
+  const t0 = Date.now();
+  const s = new Soma({ now: t0, seed: 3 });
+  s.state.attached = false;
+  const lastTick = s.state.meta.lastTickAt;
+  const thirst = s.state.body.thirst;
+  const r = s.react({ type: 'praise' }, t0 + 3 * 3600 * 1000);
+  assert.equal(r.ok, false);
+  assert.equal(r.note, 'detached');
+  assert.equal(s.state.meta.lastTickAt, lastTick, '卸下时不该推进时间');
+  assert.equal(s.state.body.thirst, thirst, '卸下时不该补算渴');
+});
+
 test('场景：下午的光、坐久了、水没动', () => {
   const t0 = Date.now();
   const s = new Soma({ now: t0, seed: 3 });

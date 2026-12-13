@@ -74,8 +74,8 @@ dsh plugin add dsh-soma
 `PUT /__soma/attach { attached: true | false }`
 
 - **卸下 = 冻结，不是删除**：时间停住，激素、感觉、触感都留在原地；解冻从冻结点继续，不补算空档。
-- 卸下期间不往任何提示词里注入（身体不在场，就不该说话）。
-- 数据文件一个字节都不动；想彻底清，删 `~/.dsh/dsh-soma/<profile>/`。
+- 卸下期间不往任何提示词里注入，也**不结算事件**（连 praise 都不会把空档补算）。
+- 状态值原样冻结；`state.json` 会被原子重写一次（记下 `attached=false`），数值不变。
 
 ## 选择权在 agent 手里
 

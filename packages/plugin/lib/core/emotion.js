@@ -128,7 +128,9 @@ export function syncAffect(s, now = Date.now()) {
     let a = arousal;
     const mindAge = s.mind && s.mind.at ? now - s.mind.at : Infinity;
     if (mindAge >= 0 && mindAge < 2 * 3600 * 1000) {
-        v = v * 0.7 + clamp(s.mind.valence) * 0.3;
+        // ⚠️ clamp 的默认区间是 [0,1]：不加 -1..1，负的 valence 会被夹成 0，
+        //    「心情沉」反而把身体拉回中性（砚 12-13 实测 mind=-0.9 得 0.116）
+        v = v * 0.7 + clamp(s.mind.valence, -1, 1) * 0.3;
         a = a * 0.8 + clamp(s.mind.arousal) * 0.2;
     }
     s.affect.valence = clamp(v, -1, 1);

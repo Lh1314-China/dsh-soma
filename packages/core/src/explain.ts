@@ -81,7 +81,7 @@ export function explain(
         : 'Cramps are a body setting, not your real physiology. You can turn the cycle off.',
     });
   }
-  if (s.mind && s.mind.at && now - s.mind.at < 2 * 3600 * 1000) {
+  if (s.mind && s.mind.at && now - s.mind.at >= 0 && now - s.mind.at < 2 * 3600 * 1000) {
     const v = s.mind.valence;
     const word = v > 0.3 ? (zh ? '偏亮' : 'bright') : v < -0.2 ? (zh ? '偏沉' : 'low') : (zh ? '平' : 'even');
     items.push({
@@ -163,7 +163,7 @@ export function renderScene(
     const m = marks[0];
     lines.push(zh ? `刚才${m.where ? m.where + '的' : ''}${m.q}还留着。` : `That ${m.q} is still there.`);
   }
-  if (s.mind && s.mind.at && now - s.mind.at < 2 * 3600 * 1000) {
+  if (s.mind && s.mind.at && now - s.mind.at >= 0 && now - s.mind.at < 2 * 3600 * 1000) {
     if (s.mind.valence > 0.3) lines.push(zh ? '心里是亮的，呼吸比刚才稳。' : 'The mind is bright; breathing steady.');
     else if (s.mind.valence < -0.2) lines.push(zh ? '心里有点沉，说不上来为什么。' : 'A heaviness in the chest, hard to name.');
   }

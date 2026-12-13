@@ -202,8 +202,7 @@ function loadState() {
 
 // ── 语音合成（TTS） ──
 // 走本地 python + edge-tts 生成 mp3，再交给浏览器 <audio> 播。
-// ⚠️ 系统 PATH 上的 python 装的是 edge-tts 6.x，握手会 403；
-//    能用的那份在 bili-live 的 venv 里（7.3.1），默认先找它。
+// ⚠️ 用哪份 python 由 DSH_SOMA_PYTHON 指定（或 PATH 上的 python）；不写死别人的 venv 路径。
 const HERE_DIR = dirname(fileURLToPath(import.meta.url));
 const TTS_SCRIPT = join(HERE_DIR, 'runtime', 'tts.py');
 
@@ -230,8 +229,9 @@ function pickPython() {
   // 只按固定优先级自动探测，**不接受外部指定**（砚 2026-12-02 P0：
   // 让配置决定起哪个可执行文件 = 任意 exe 启动旋钮）。
   const cands = [
-    join(homedir(), '.dsh', 'bili-live', '.venv', 'Scripts', 'python.exe'),
-    join(homedir(), '.dsh', 'bili-live', '.venv', 'bin', 'python3'),
+    process.env.DSH_SOMA_PYTHON || '',
+    join(homedir(), '.dsh', 'dsh-soma', 'venv', 'Scripts', 'python.exe'),
+    join(homedir(), '.dsh', 'dsh-soma', 'venv', 'bin', 'python3'),
     'python', 'python3',
   ].filter(Boolean);
   for (const p of cands) {
@@ -797,6 +797,7 @@ export function apply(ctx, config = {}) {
         text: { type: 'string' },
         note: { type: 'string' },
         driftHint: { type: 'string' },
+        state: { type: 'object' },
       },
       required: ['ok'],
     },
@@ -812,7 +813,7 @@ export function apply(ctx, config = {}) {
       description: '读取当前身体/情绪/欲望/关系的状态摘要（一行），以及阶段与好感。',
       parameters: { type: 'object', additionalProperties: false, properties: {} },
       output: BRIEF_OUTPUT,
-      isConcurrencySafe: () => true,
+      isConcurrencySafe: () => false,
       async execute() {
         tickSoma(Date.now());
         return { ok: true, brief: SOMA.brief(lang), state: SOMA.numbers(), driftHint: driftHint(SOMA.state) };
@@ -823,7 +824,7 @@ export function apply(ctx, config = {}) {
       description: '把当前状态渲染成一段可读的话（身体视角），不含任何动作建议。',
       parameters: { type: 'object', additionalProperties: false, properties: {} },
       output: BRIEF_OUTPUT,
-      isConcurrencySafe: () => true,
+      isConcurrencySafe: () => false,
       async execute() {
         tickSoma(Date.now());
         return { ok: true, brief: SOMA.render({ lang, mode: 'body' }) };
@@ -956,8 +957,16 @@ export function apply(ctx, config = {}) {
           if (!['builtin', 'none', 'cortex'].includes(src)) {
             return { ok: false, note: 'source 只能是 builtin / none / cortex' };
           }
-          // agent 自己选 cortex = 她自己同意开只读闸；闸的记录留在本地，可以再关
-          if (src === 'cortex') store.saveMemoryGate(true);
+          // 安全闸只能由人在页面上开：工具不替人开闸（砚 12-13）。
+          // 闸的意义是「人要清醒地选一次」，agent 一句工具调用就替人打开，等于闸不存在。
+          const enabled = allowedSources();
+          const gated = store.getMemoryGate().allowExternal;
+          if (src === 'cortex' && !(gated || enabled.includes('cortex'))) {
+            return { ok: false, note: 'cortex 需要先在「记忆源」页打开安全闸 —— 那一下是人的决定，工具不能替人开' };
+          }
+          if (src !== 'builtin' && src !== 'none' && !enabled.includes(src)) {
+            return { ok: false, note: '这个记忆源没启用（当前允许：' + enabled.join(' / ') + '）' };
+          }
           const cur = store.saveMemorySource(src);
           return done('记忆源切成 ' + cur
             + (src === 'cortex' ? '（只读借用她的人设和核心记忆，不改不写）' : ''));
@@ -986,7 +995,7 @@ export function apply(ctx, config = {}) {
       description: '把身体现在这样翻成人话：为什么（设定/活动/心情/钟点/感官）、归谁管、要不要管；另附一段 VR 视角的场景。只读，不改数值。',
       parameters: { type: 'object', additionalProperties: false, properties: {} },
       output: BRIEF_OUTPUT,
-      isConcurrencySafe: () => true,
+      isConcurrencySafe: () => false,
       async execute() {
         const now = Date.now();
         tickSoma(now);

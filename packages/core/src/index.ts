@@ -60,6 +60,10 @@ export class Soma {
 
   /** 事件结算。 */
   react(event: SomaEvent, now: number = Date.now()): ReactResult {
+    // 卸下 = 冻结：连事件也不结算，否则 praise/房间消息会把三小时空档补算掉
+    if (this.state.attached === false) {
+      return { ok: false, note: 'detached' };
+    }
     this.tick(now);
     const result = reactEvent(this.state, event, now);
     if (this.autoRemember && result.memorable && event.type === 'message') {
