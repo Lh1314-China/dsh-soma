@@ -1,6 +1,6 @@
 {
   "name": "dsh-affection-memory",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "type": "module",
   "description": "Affection-only memory for DSH agents: remembers emotional moments, promises and turning points, never engineering work. Opt-in, local-first.",
   "main": "index.js",
@@ -35,7 +35,8 @@
     "dsh-soma-core": "^0.1.0"
   },
   "engines": {
-    "node": ">=22.13"
+    "node": ">=22.13",
+    "dsh": ">=0.2.1-rc.2 <0.5.0"
   },
   "license": "MIT",
   "author": {
