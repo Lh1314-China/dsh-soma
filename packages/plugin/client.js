@@ -1062,13 +1062,12 @@ window.__ModuleLoader__.load({
         } else setMsg('切换失败：' + (r.error || '未知错误'));
       };
       const pick = async (src) => {
-        // 外部源（cortex / affection）要么走环境变量白名单，要么把安全闸打开
+        // 外部源（cortex / affection）要安全闸。点它 = 她自己同意只读借用 → 直接开闸。
         const mustGate = src.id === 'cortex' || src.id === 'affection';
-        if (!src.canRead && !(mustGate && data.allowExternal)) {
-          setMsg(mustGate
-            ? '「' + src.name + '」需要先把上面的安全闸打开（只读，不会改也不会写）'
-            : '「' + src.name + '」当前不可用');
-          return;
+        if (mustGate && !data.allowExternal) {
+          const g = await api('PUT', '/__soma/memory-gate', { allowExternal: true });
+          if (!g.ok) { setMsg('打不开安全闸：' + (g.error || '未知错误')); return; }
+          setData((d) => ({ ...d, allowExternal: true }));
         }
         if (!src.available) {
           setMsg('「' + src.name + '」不可用');
@@ -1196,7 +1195,7 @@ window.__ModuleLoader__.load({
           ),
         ),
 
-        h('div', { style: { fontSize: 12, opacity: 0.65, lineHeight: 1.6, marginBottom: 14 } }, '内置意识说话时，会从哪套记忆里想起事情。外部记忆（cortex / affection）要先把下面的安全闸打开。'),
+        h('div', { style: { fontSize: 12, opacity: 0.65, lineHeight: 1.6, marginBottom: 14 } }, '内置意识说话时，会从哪套记忆里想起事情。点 cortex / affection 就等于她自己同意只读借用 —— 不会改、不会写，随时可以关掉。'),
 
         // ── 安全闸（默认关）──
         h('div', {
@@ -1216,7 +1215,7 @@ window.__ModuleLoader__.load({
               ? h('span', { style: { fontSize: 10, padding: '1px 6px', borderRadius: 5, background: 'rgba(255,190,120,0.9)', color: '#2a1a05' } }, '已打开')
               : h('span', { style: { fontSize: 10, padding: '1px 6px', borderRadius: 5, background: 'rgba(255,255,255,0.12)', color: 'rgba(255,255,255,0.7)' } }, '默认关')),
           h('div', { style: { fontSize: 11, opacity: 0.65, marginTop: 6, lineHeight: 1.7 } },
-            '打开后，这个人格可以**只读**地借用别人的记忆体系：',
+            '打开后，这个人格可以**只读**地借用别人的记忆体系（点下面的卡片会自动打开）：',
             h('br'),
             '· cortex —— 取最新一版人设 + 重要度最高的几条记忆（SQLite 以只读模式打开，写会被数据库拒绝）',
             h('br'),

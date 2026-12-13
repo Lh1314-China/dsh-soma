@@ -51,9 +51,9 @@ function makeCtx() {
 test('apply 注册工具、注入、路由', () => {
   const { ctx, seen } = makeCtx();
   apply(ctx, { lang: 'zh' });
-  assert.equal(seen.tools.length, 3, 'should register 3 tools');
+  assert.equal(seen.tools.length, 4, 'should register 4 tools');
   const names = seen.tools.map((t) => t.name).sort();
-  assert.deepEqual(names, ['soma_event', 'soma_render', 'soma_state']);
+  assert.deepEqual(names, ['soma_control', 'soma_event', 'soma_render', 'soma_state']);
   assert.equal(seen.sections.length, 1, 'should register one prompt section');
   assert.equal(seen.sections[0].name, 'soma/body');
   assert.equal(seen.routes.length, 26, 'should mount 26 routes (25 + attach)');

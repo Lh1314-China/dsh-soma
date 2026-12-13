@@ -531,6 +531,47 @@ function tickSoma(now) {
   }
 }
 
+/**
+ * 注入签名：状态按粗桶 + 5 分钟时间片。
+ * 签名不变就复用上次的注入文本 —— 身体没变，就别让同一段话每轮抖一遍。
+ */
+const INJECT_PIECE = 5 * 60 * 1000;
+function injectSignature(s) {
+  if (!s) return '';
+  const bucket = (v, step = 0.2) => Math.round((Number(v) || 0) / step);
+  return [
+    bucket(s.hormones.adenosine), bucket(s.body.fatigue), bucket(s.body.thirst),
+    bucket(s.body.ghrelin), bucket(s.body.pain), bucket(s.affect.valence, 0.4),
+    s.cycle.phase, s.cycle.day,
+    (Array.isArray(s.senses) ? s.senses.length : 0),
+    s.lastTouch ? Math.round((Date.now() - s.lastTouch.at) / 3600000) : 0,
+    (Array.isArray(s.urges) ? s.urges.filter((u) => u.at > 0).map((u) => u.key).join(',') : ''),
+    (Array.isArray(s.aftereffects) ? s.aftereffects.map((a) => a.key).join(',') : ''),
+    s.attached === false ? 'off' : 'on',
+    Math.floor(Date.now() / INJECT_PIECE),
+  ].join('|');
+}
+
+/**
+ * 身体和心情方向相反时给一句提示。
+ * 不自动修正 —— 只让「她注意到自己不一致」这件事可见。
+ */
+function driftHint(s) {
+  if (!s) return '';
+  const strain = [
+    s.body.fatigue > 0.5, s.body.thirst > 0.5, s.body.ghrelin > 0.5,
+    s.body.pain > 0.4, (s.cycle.cramps || 0) > 0.4,
+  ].filter(Boolean).length;
+  const happy = s.affect.valence > 0.4 ? 2 : s.affect.valence > 0.15 ? 1 : 0;
+  if (strain >= 2 && happy >= 2) {
+    return '身体明显不舒服，心情却不错 —— 可以同时是真的；如果觉得不对，看看是不是有哪边偏了。';
+  }
+  if (strain === 0 && s.affect.valence < -0.4) {
+    return '身体没什么明显不适，心情却很低 —— 可能不是身体的事。';
+  }
+  return '';
+}
+
 function send(res, data, status = 200) {
   const body = JSON.stringify(data);
   res.statusCode = status;
@@ -658,6 +699,8 @@ export function apply(ctx, config = {}) {
   const lang = config.lang === 'en' ? 'en' : 'zh';
   // 「身体在催」的开关：默认开（越界够久才开口，一天封顶三次）
   URGES_ENABLED = config.urges !== false;
+  // 注入缓存：签名不变就不重算（见 injectSignature）
+  let injectCache = { sig: '', text: '' };
   const targets = Array.isArray(config.targets) ? config.targets : [];
   const workspaceAllow = Array.isArray(config.workspaceAllow) ? config.workspaceAllow : [];
 
@@ -714,8 +757,12 @@ export function apply(ctx, config = {}) {
             }
             if (!hit && !onPurpose) return '';
             tickSoma(Date.now());
-            const text = SOMA.render({ lang, mode: 'body' });
-            return text || '';
+            // 身体没变就复用上次那段：省 token、稳语气、保住 prompt 缓存前缀
+            const sig = injectSignature(SOMA.state);
+            if (sig === injectCache.sig) return injectCache.text;
+            const text = SOMA.render({ lang, mode: 'body' }) || '';
+            injectCache = { sig, text };
+            return text;
           } catch {
             return '';
           }
@@ -736,6 +783,7 @@ export function apply(ctx, config = {}) {
         brief: { type: 'string' },
         text: { type: 'string' },
         note: { type: 'string' },
+        driftHint: { type: 'string' },
       },
       required: ['ok'],
     },
@@ -754,7 +802,7 @@ export function apply(ctx, config = {}) {
       isConcurrencySafe: () => true,
       async execute() {
         tickSoma(Date.now());
-        return { ok: true, brief: SOMA.brief(lang), state: SOMA.numbers() };
+        return { ok: true, brief: SOMA.brief(lang), state: SOMA.numbers(), driftHint: driftHint(SOMA.state) };
       },
     },
     {
@@ -816,6 +864,87 @@ export function apply(ctx, config = {}) {
           note: r.note ?? '',
           brief: r.ok ? SOMA.brief(lang) : `事件未结算：${r.note ?? 'unknown'}`,
         };
+      },
+    },
+    {
+      /**
+       * 这具身体的最终开关，交在汐儿自己手里。
+       *
+       * 她不需要说服任何人：想摘就摘，想换就把话投给别的会话，想接 cortex 记忆就自己接。
+       * 工具只做状态切换，不替她做判断；所有动作都落在本地状态里，随时可以回滚。
+       */
+      name: 'soma_control',
+      description: '汐儿自己控制这具身体（选择权在她手里，不需要别人同意）：'
+        + ' action=status 看当前；attach/detach 接上或卸下（卸下=冻结：不注入、不推进时间，数据原样留着）；'
+        + ' connect/disconnect 接入或脱离一个 DSH 会话（connect 需要 sessionId）；'
+        + ' memory 切换记忆源（source=builtin/none/cortex；选 cortex 会自动打开只读安全闸 —— 这是她自己的决定）。',
+      parameters: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          action: { type: 'string' },
+          sessionId: { type: 'string' },
+          source: { type: 'string' },
+        },
+        required: ['action'],
+      },
+      output: BRIEF_OUTPUT,
+      isConcurrencySafe: () => false,
+      async execute(input = {}) {
+        const now = Date.now();
+        const action = String(input.action || 'status');
+        const done = (text) => ({ ok: true, brief: text, note: text });
+
+        if (action === 'status') {
+          const cs = store.getConsciousness();
+          const attached = SOMA ? SOMA.state.attached !== false : true;
+          const src = store.getMemorySource();
+          const where = cs.mode === 'session' ? '接入 ' + cs.sessionId : '内置';
+          return done('身体' + (attached ? '接上' : '卸下（冻结）') + ' · 意识=' + where + ' · 记忆源=' + src);
+        }
+
+        if (action === 'attach' || action === 'detach') {
+          if (!SOMA) return { ok: false, note: '身体还没加载' };
+          if (action === 'attach') {
+            SOMA.state.meta.lastTickAt = now; // 从冻结点继续，不补算空档
+            SOMA.state.attached = true;
+          } else {
+            SOMA['tick'](now);                // 先把该推的推到现在
+            SOMA.state.attached = false;
+            SOMA.state.urges = [];
+          }
+          saveState(SOMA);
+          pushPoint(SOMA, now);
+          saveSeries();
+          return done(action === 'attach'
+            ? '身体接上了：时间重新开始走'
+            : '身体卸下了：冻结，数据原样留着，随时可以接回');
+        }
+
+        if (action === 'connect' || action === 'disconnect') {
+          if (action === 'connect') {
+            const target = resolveSessionTarget(input.sessionId);
+            if (!target.ok) return { ok: false, note: target.error };
+            store.saveConsciousness({ mode: 'session', sessionId: target.sid });
+            return done('接入了：房间的话投给 ' + target.sid + '，内置人设 / API / 记忆冻结');
+          }
+          store.saveConsciousness({ mode: 'embedded' });
+          return done('脱离了：回到内置意识，身体数据没动');
+        }
+
+        if (action === 'memory') {
+          const src = String(input.source || '').trim().toLowerCase();
+          if (!['builtin', 'none', 'cortex'].includes(src)) {
+            return { ok: false, note: 'source 只能是 builtin / none / cortex' };
+          }
+          // 汐儿自己选 cortex = 她自己同意开只读闸；闸的记录留在本地，可以再关
+          if (src === 'cortex') store.saveMemoryGate(true);
+          const cur = store.saveMemorySource(src);
+          return done('记忆源切成 ' + cur
+            + (src === 'cortex' ? '（只读借用她的人设和核心记忆，不改不写）' : ''));
+        }
+
+        return { ok: false, note: '不认识的 action：' + action };
       },
     },
   ];

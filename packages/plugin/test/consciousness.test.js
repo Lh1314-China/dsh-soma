@@ -249,6 +249,32 @@ test('接上/卸下：卸下的身体不再注入，接上恢复（冻结不是�
   assert.ok(section.text(probe).length > 0, '接上后应该恢复');
 });
 
+test('soma_control：汐儿能自己卸下、再接上（选择权在她手里）', async () => {
+  const tool = seen.tools.find((t) => t.name === 'soma_control');
+  assert.ok(tool, '应该有 soma_control');
+
+  const st = await tool.execute({ action: 'status' });
+  assert.equal(st.ok, true);
+  assert.match(st.brief, /身体/);
+
+  const off = await tool.execute({ action: 'detach' });
+  assert.equal(off.ok, true);
+  const st2 = await tool.execute({ action: 'status' });
+  assert.match(st2.brief, /卸下/);
+
+  const on = await tool.execute({ action: 'attach' });
+  assert.equal(on.ok, true);
+  const st3 = await tool.execute({ action: 'status' });
+  assert.match(st3.brief, /接上/);
+});
+
+test('soma_control：连接不存在的会话不静默成功', async () => {
+  const tool = seen.tools.find((t) => t.name === 'soma_control');
+  const r = await tool.execute({ action: 'connect', sessionId: 'no-such-session' });
+  assert.equal(r.ok, false);
+  assert.match(r.note, /找不到会话/);
+});
+
 test('旧会话 meta 没有 backend → 按 embedded 算（历史不冒充接入）', () => {
   const meta = store.createConversation('旧会话');
   // 模拟 0.6.x 之前写下的 meta：没有 backend / sessionId（直接覆盖成旧格式）
