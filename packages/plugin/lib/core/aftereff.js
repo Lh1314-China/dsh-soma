@@ -50,8 +50,9 @@ export function syncAftereffects(s, now) {
         }
     }
     // 经期刚结束：上一拍是经期，这一拍不是
+    // 周期设定关掉时不生成（砚 12-13：不能关掉周期还留一条经期尾巴）
     const prev = s.meta.lastPhase || '';
-    if (prev === 'menstrual' && s.cycle.phase !== 'menstrual') {
+    if (s.cycle.enabled !== false && prev === 'menstrual' && s.cycle.phase !== 'menstrual') {
         addAftereffect(s, 'period-after', now);
     }
     // 着凉：两小时内受冷两次以上

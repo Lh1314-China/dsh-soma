@@ -79,8 +79,8 @@ export function tick(s, now = Date.now()) {
     driftBond(s, capped);
     // 感觉印记自己过期：40 分钟前的「刚才」不能再当刚才说
     s.senses = (Array.isArray(s.senses) ? s.senses : []).filter((x) => now - x.at < SENSE_TTL_MS);
-    // 越界够久 → 身体开始催
-    syncUrges(s, now);
+    // 越界够久 → 身体开始催（关掉时不生成、也不消耗日计数）
+    syncUrges(s, now, s.urgesEnabled !== false);
     // 事件的尾巴：熬夜/经期结束/着凉（会留到第二天）
     syncAftereffects(s, now);
     syncAffect(s, now);

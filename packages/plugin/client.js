@@ -1671,6 +1671,11 @@ window.__ModuleLoader__.load({
                       'late-night': '熬夜的蒙', overwork: '过劳的沉', chill: '着凉的痒', 'period-after': '经期尾声',
                     }[a.key] || a.key)).join('、'))
                 : null,
+              // 心情喂进来之后，面板上也要看得见（砚 12-13：只有 soma_explain 有，面板没有）
+              (n && n.mind && n.mind.at && Date.now() - n.mind.at < 2 * 3600 * 1000)
+                ? h('div', { style: { fontSize: 11, color: 'rgba(150,200,255,0.9)', marginTop: 4 } },
+                    `心情：valence ${n.mind.valence.toFixed(2)} · arousal ${n.mind.arousal.toFixed(2)}（身体正跟着它）`)
+                : null,
             ),
             h('div', { style: { fontSize: 12, fontWeight: 600, margin: '10px 0 6px' } }, '激素走势（近 6 小时）'),
             rows.map(([label, v, color]) => h('div', { key: label, style: { display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 } },

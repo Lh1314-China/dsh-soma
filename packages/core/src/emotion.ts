@@ -137,9 +137,11 @@ export function syncAffect(s: SomaState, now: number = Date.now()): void {
 
   // 身体向情绪对齐：心情新鲜时（2 小时内）它有一个固定权重。
   // 方向是「心情带着身体走」，不是「激素决定心情」—— 她心情好，身体就该松一点。
+  // 下界必须有：mind.at 在未来（时钟回拨/手改系统时间）不能被当成新鲜（砚 12-13）。
   let v = valence;
   let a = arousal;
-  if (s.mind && s.mind.at && now - s.mind.at < 2 * 3600 * 1000) {
+  const mindAge = s.mind && s.mind.at ? now - s.mind.at : Infinity;
+  if (mindAge >= 0 && mindAge < 2 * 3600 * 1000) {
     v = v * 0.7 + clamp(s.mind.valence) * 0.3;
     a = a * 0.8 + clamp(s.mind.arousal) * 0.2;
   }

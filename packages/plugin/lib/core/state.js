@@ -118,6 +118,7 @@ export function defaultState(opts = {}) {
         senses: [],
         lastTouch: null,
         urges: [],
+        urgesEnabled: true,
         urgeLog: { day: '', byKey: {} },
         aftereffects: [],
         coldHitAt: [],
@@ -221,6 +222,7 @@ export function normalizeState(raw, opts = {}) {
         }))
         : [];
     // 日计数：解决时 urge 会被删，计数必须单独活下来
+    out.urgesEnabled = raw.urgesEnabled !== false;
     out.urgeLog = raw.urgeLog && typeof raw.urgeLog === 'object'
         ? {
             day: typeof raw.urgeLog.day === 'string' ? raw.urgeLog.day.slice(0, 10) : '',

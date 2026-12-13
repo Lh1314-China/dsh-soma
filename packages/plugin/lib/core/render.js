@@ -280,6 +280,8 @@ export function renderNumbers(s) {
         lastTouch: s.lastTouch ?? null,
         urges: Array.isArray(s.urges) ? s.urges.filter((u) => u.at > 0) : [],
         aftereffects: activeAftereffects(s, Date.now()),
+        mind: s.mind ? { ...s.mind } : null,
+        activity: s.activity ? { ...s.activity } : null,
         attached: s.attached !== false,
         heatHalf: HEAT_HALF,
         hope: clamp(s.bond.affinity / 100),

@@ -15,7 +15,7 @@ dsh plugin add dsh-soma
 **⚠️ 急着装最新版，请带版本号：**
 
 ```bash
-dsh plugin add dsh-soma@0.4.5
+dsh plugin add dsh-soma@0.11.0
 ```
 
 原因：DSH 用 pnpm 管插件，而 pnpm 11 有一层**供应链保护**——发布不满 24 小时的版本不会被自动选中。

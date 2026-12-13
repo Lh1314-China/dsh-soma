@@ -66,6 +66,8 @@ dsh plugin add dsh-soma
 | `soma_event` | 结算事件（touch/hug/kiss/climax/praise/quarrel/reconcile/apology/eat/drink/sleep/wake/activity/away/return） |
 | `soma_event`（`sense`） | 记一条感觉：`ch` 通道（touch/temp/smell/taste/sound/sight）+ `q` 质地（凉/烫/软/米饭的香）+ `where` 落点（手心/舌尖/后颈）。留 40 分钟 |
 | `soma_event`（触感参数） | 接触类可以带 `where`/`warm`（0 凉 ~ 1 烫）/`durMin`，记成触感记忆 |
+| `soma_control` | 汐儿自己的开关：status / attach / detach / connect / disconnect / memory / cycle |
+| `soma_explain` | 翻译层：为什么（来源）+ 归谁管 + 要不要管；附一段 VR 视角场景。只读 |
 
 ## 接上 / 卸下
 
@@ -100,7 +102,7 @@ dsh plugin add dsh-soma
 
 ## 立绘 / 壁纸文件放哪
 
-浏览器不许从 http 页面读 ile://，所以本地文件要走插件自己的资源路由：
+浏览器不许从 http 页面读 file://，所以本地文件要走插件自己的资源路由：
 
 1. 把文件放进 ~/.dsh/dsh-soma/assets/
 2. 配置写 src: 'asset:文件名'（只认简单文件名，不认子目录和 ..）

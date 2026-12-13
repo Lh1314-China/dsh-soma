@@ -523,8 +523,10 @@ async function runChatJob({ job, sc, sid, text, convId }) {
 let URGES_ENABLED = true; // apply 里按 config.urges 覆盖
 function tickSoma(now) {
   if (SOMA && SOMA.state && SOMA.state.attached !== false) {
+    // 开关落到 state 上，drift 才能决定「生成 / 不生成」——而不是生成完再清（砚 12-13）
+    if (SOMA.state.urgesEnabled !== URGES_ENABLED) SOMA.state.urgesEnabled = URGES_ENABLED;
     SOMA['tick'](now);
-    // 关掉「催」时把残留清掉：不生成也不留着
+    // 关掉「催」时把残留清掉
     if (!URGES_ENABLED && Array.isArray(SOMA.state.urges) && SOMA.state.urges.length) {
       SOMA.state.urges = [];
     }
@@ -558,9 +560,11 @@ function injectSignature(s) {
  */
 function driftHint(s) {
   if (!s) return '';
+  // 周期关掉的人不该被一个已经关掉的经期判定成「身体不舒服」（砚 12-13）
+  const crampsOn = s.cycle.enabled !== false ? (s.cycle.cramps || 0) : 0;
   const strain = [
     s.body.fatigue > 0.5, s.body.thirst > 0.5, s.body.ghrelin > 0.5,
-    s.body.pain > 0.4, (s.cycle.cramps || 0) > 0.4,
+    s.body.pain > 0.4, crampsOn > 0.4,
   ].filter(Boolean).length;
   const happy = s.affect.valence > 0.4 ? 2 : s.affect.valence > 0.15 ? 1 : 0;
   if (strain >= 2 && happy >= 2) {

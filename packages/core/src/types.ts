@@ -217,6 +217,8 @@ export interface SomaState {
   lastTouch: TouchMemory | null;
   /** 身体的「催」（越界持续够久才生成，一天封顶）。 */
   urges: Urge[];
+  /** 「催」这个机制开不开：关着的时候不生成、也不消耗日计数。 */
+  urgesEnabled: boolean;
   /** 每天催了几次 —— 解决时 urge 被删，日计数留在这里。 */
   urgeLog: UrgeLog;
   /** 事件的尾巴：熬夜、累过头、着凉、经期结束。 */
