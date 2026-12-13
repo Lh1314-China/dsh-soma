@@ -1159,7 +1159,7 @@ window.__ModuleLoader__.load({
                   },
                     h('option', { value: '' }, '选一个 DSH 会话…'),
                     dshList.map((s) => h('option', { key: s.id, value: s.id },
-                      (s.title || s.id).slice(0, 24) + (s.cwd ? ' · ' + String(s.cwd).split(/[\\/]/).filter(Boolean).slice(-1)[0] : ''))),
+                      (s.title || '…' + String(s.id).slice(-8)) + (s.cwd ? ' · ' + String(s.cwd).split(/[\\/]/).filter(Boolean).slice(-1)[0] : ''))),
                   ),
                   h('button', {
                     onClick: () => setMode('session', selSid),

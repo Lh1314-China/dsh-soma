@@ -1704,6 +1704,22 @@ const mountRoutes = (server) => {
                 preset: String(header.agentPreset || ''),
               });
             }
+            // sessions.list() 的 header 常常没有 title → 问 sessionQuery 批量读一次。
+            // 读不到就算了（前端会用 id 尾号兜底），不编占位。
+            try {
+              const sq = typeof ctx.get === 'function' ? ctx.get('sessionQuery') : null;
+              if (sq && typeof sq.readTitleSnapshots === 'function' && list.length) {
+                const observed = await sq.readTitleSnapshots(list.map((x) => x.id));
+                const byId = new Map();
+                for (const it of (observed || [])) {
+                  const t = it && it.status === 'fulfilled' ? it.value?.title?.title : '';
+                  if (t) byId.set(String(it.sessionId), String(t));
+                }
+                for (const x of list) {
+                  if (!x.title && byId.has(x.id)) x.title = byId.get(x.id);
+                }
+              }
+            } catch { /* 标题读不到就用 id 尾号 */ }
             return send(res, { ok: true, current: store.getConsciousness(), sessions: list });
           } catch (e) { return deny(res, safeMsg(e), 400); }
         },
