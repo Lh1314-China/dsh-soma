@@ -111,6 +111,8 @@ export const VOICE_FILE = join(DIR, 'voice.json');
 export const BGM_FILE = join(DIR, 'bgm.json');
 export const VOICE_DIR = join(DIR, 'voice');
 export const QUARANTINE_FILE = join(DIR, 'memory.quarantine.jsonl');
+/** 对话意识来源：embedded（插件自己说）/ session（投给指定 DSH 会话）。 */
+export const CONSCIOUSNESS_FILE = join(DIR, 'consciousness.json');
 
 const DEFAULT_PERSONA = {
   name: '', title: '', systemPrompt: '', traits: [], speechStyle: '', avatar: '', updatedAt: 0,
@@ -449,8 +451,17 @@ function convMetaPath(id) {
   return join(realConvDir(), safe + '.meta.json');
 }
 
+// backend 是「这条会话的话是谁说的」：
+//   embedded —— 插件自己的 LLM（历史会话全是这一类，meta 里没有这个字段时按它算）
+//   session  —— 投给了某个 DSH 会话，由那个会话应答（sessionId 记是谁）
+// 不写进正文，只写 meta：正文是两个人的话，来源必须能分辨，不能混成一场。
+const META_FALLBACK = {
+  id: '', title: '新会话', createdAt: 0, updatedAt: 0, archived: false, count: 0,
+  backend: 'embedded', sessionId: '',
+};
+
 function readMeta(id) {
-  return readJson(convMetaPath(id), { id, title: '新会话', createdAt: 0, updatedAt: 0, archived: false, count: 0 });
+  return readJson(convMetaPath(id), { ...META_FALLBACK, id });
 }
 
 export function listConversations() {
@@ -467,10 +478,18 @@ export function listConversations() {
   return out.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
 }
 
-export function createConversation(title = '新会话') {
+export function createConversation(title = '新会话', opts = {}) {
   ensure(CONV_DIR);
   const id = `conv-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e4)}`;
-  const meta = { id, title: String(title).slice(0, 60), createdAt: Date.now(), updatedAt: Date.now(), archived: false, count: 0 };
+  const meta = {
+    ...META_FALLBACK,
+    id,
+    title: String(title).slice(0, 60),
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    backend: opts.backend === 'session' ? 'session' : 'embedded',
+    sessionId: opts.backend === 'session' ? String(opts.sessionId || '').slice(0, 120) : '',
+  };
   writeJson(convMetaPath(id), meta);
   writeFileSync(convPath(id), '', 'utf8');
   return meta;
@@ -615,4 +634,38 @@ export function saveSharedAffection(allow) {
     updatedAt: Date.now(),
   });
   return { allowSharedAffection: !!allow };
+}
+
+// ── 对话意识来源 ──────────────────────────────────────────────
+// 两套完全不同的「谁在说话」：
+//   embedded —— 插件自己调 LLM（llm.json 的 key + persona.json + 内置记忆）。默认，完全隔离。
+//   session  —— 把话投给一个指定的 DSH 会话，由那个会话应答。
+//               这时内置人设 / 内置 API / 内置记忆一律不参与 —— 它们不是那条会话的一部分。
+// 两套不混用；切换只影响之后的对话，已经落盘的会话靠 meta.backend 记住自己属于哪边。
+const DEFAULT_CONSCIOUSNESS = { mode: 'embedded', sessionId: '', updatedAt: 0 };
+
+export function getConsciousness() {
+  const v = readJson(CONSCIOUSNESS_FILE, DEFAULT_CONSCIOUSNESS);
+  return {
+    mode: v && v.mode === 'session' ? 'session' : 'embedded',
+    // 切回内置时也保留上次选的会话：下次切回接入不用重选（只在 session 模式下生效）
+    sessionId: String((v && v.sessionId) || '').slice(0, 120),
+    updatedAt: Number((v && v.updatedAt) || 0),
+  };
+}
+
+export function saveConsciousness(patch = {}) {
+  const cur = getConsciousness();
+  const next = { ...cur, ...patch };
+  if (next.mode !== 'embedded' && next.mode !== 'session') {
+    throw new Error('mode 只能是 embedded（内置意识）或 session（接入 DSH 会话）');
+  }
+  const sid = String(next.sessionId || '').trim().slice(0, 120);
+  if (next.mode === 'session' && !sid) {
+    throw new Error('选择「接入 DSH 会话」时必须指定 sessionId');
+  }
+  next.sessionId = sid;
+  next.updatedAt = Date.now();
+  writeJson(CONSCIOUSNESS_FILE, next);
+  return next;
 }

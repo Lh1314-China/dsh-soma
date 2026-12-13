@@ -56,7 +56,7 @@ test('apply 注册工具、注入、路由', () => {
   assert.deepEqual(names, ['soma_event', 'soma_render', 'soma_state']);
   assert.equal(seen.sections.length, 1, 'should register one prompt section');
   assert.equal(seen.sections[0].name, 'soma/body');
-  assert.equal(seen.routes.length, 22, 'should mount 22 routes (21 + memory-shared)');
+  assert.equal(seen.routes.length, 25, 'should mount 25 routes (22 + consciousness / sessions / chat-job)');
   assert.ok(seen.routes.some((r) => r.path === '/__soma/state'));
   assert.ok(seen.routes.some((r) => r.path === '/__soma/event'));
   assert.ok(seen.routes.some((r) => r.path === '/__soma/asset'));
@@ -64,6 +64,9 @@ test('apply 注册工具、注入、路由', () => {
   assert.ok(seen.routes.some((r) => r.path === '/__soma/memory'), 'memory route');
   assert.ok(seen.routes.some((r) => r.path === '/__soma/conversations'), 'conversations route');
   assert.ok(seen.routes.some((r) => r.path === '/__soma/chat'), 'chat route');
+  assert.ok(seen.routes.some((r) => r.path === '/__soma/consciousness'), 'consciousness route');
+  assert.ok(seen.routes.some((r) => r.path === '/__soma/sessions'), 'DSH sessions route');
+  assert.ok(seen.routes.some((r) => r.path === '/__soma/chat-job'), 'chat job route');
   assert.ok(seen.routes.some((r) => r.path === '/__soma/assets'), 'assets route');
   assert.ok(seen.routes.some((r) => r.path === '/__soma/wallpaper'), 'wallpaper route');
 });

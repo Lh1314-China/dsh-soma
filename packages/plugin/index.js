@@ -395,6 +395,125 @@ function pushPoint(soma, now) {
   if (SERIES.length > MAX_POINTS) SERIES = SERIES.slice(-MAX_POINTS);
 }
 
+// ── 接入模式：一次房间发言 = 一个 job ─────────────────────────
+// 为什么不直接在 HTTP 里 await：sc.wait 可能要等满两分钟，
+// 浏览器只会看到一个挂死的请求，分不清「在排队」和「已经挂了」。
+// 改成「立刻收下 → 后台跑 → 前端轮询」：排队中也如实显示，不假装没发出去。
+const CHAT_JOBS = new Map();
+const JOB_TTL_MS = 5 * 60 * 1000;
+const JOB_WAIT_MS = 120 * 1000;
+
+function newChatJob({ sessionId, convId }) {
+  // 顺手清理过期 job，不另起定时器
+  for (const [id, job] of CHAT_JOBS) {
+    if (job.endedAt && Date.now() - job.endedAt > JOB_TTL_MS) CHAT_JOBS.delete(id);
+  }
+  const id = 'job-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
+  const job = {
+    id,
+    sessionId: String(sessionId || ''),
+    convId: String(convId || ''),
+    status: 'running',     // running / done / error
+    reply: '',
+    error: '',
+    startedAt: Date.now(),
+    endedAt: 0,
+  };
+  CHAT_JOBS.set(id, job);
+  return job;
+}
+
+function findRunningJob(sessionId) {
+  const sid = String(sessionId || '');
+  for (const job of CHAT_JOBS.values()) {
+    if (job.status === 'running' && job.sessionId === sid) return job;
+  }
+  return null;
+}
+
+function publicJob(job) {
+  return {
+    id: job.id, status: job.status, reply: job.reply, error: job.error,
+    startedAt: job.startedAt, endedAt: job.endedAt,
+  };
+}
+
+/** 从 sc.wait 的 records 里摘出这次投递之后的 assistant 文字。 */
+function pickAssistantText(records, afterSeq) {
+  const fresh = (Array.isArray(records) ? records : [])
+    .filter((r) => r?.event && typeof r.event.seq === 'number' && r.event.seq > afterSeq);
+  const assistant = fresh.filter((r) => r?.event?.type === 'assistant/message');
+  const texts = [];
+  for (const r of assistant) {
+    const blocks = r?.event?.data?.message?.content;
+    if (!Array.isArray(blocks)) continue;
+    for (const b of blocks) {
+      if (b?.type === 'text' && typeof b.text === 'string' && b.text.trim()) texts.push(b.text.trim());
+    }
+  }
+  return texts;
+}
+
+/**
+ * 后台跑一次「投给会话 → 等回复 → 落回房间」。
+ * 任何一步失败都要落到 job.error 上，绝不留下一个永远 running 的 job。
+ */
+async function runChatJob({ job, sc, sid, text, convId }) {
+  const ac = new AbortController();
+  try {
+    // 先读游标：读不到就不投 —— 否则 wait 可能把会话历史里最后一条当成这次的回音
+    let before = -1;
+    try {
+      const st = await sc.state({ sessionId: sid }, ac.signal);
+      if (typeof st?.cursor === 'number') before = st.cursor;
+    } catch (e) {
+      throw new Error('读不到会话游标，不敢投（怕把旧话当成新回复）：' + String(e?.message ?? e).slice(0, 100));
+    }
+    if (before < 0) throw new Error('会话没有游标（它可能不是普通会话，接不了）');
+
+    store.appendMessage(convId, 'user', text);
+    await sc.prompt({
+      requestId: 'soma-room-' + job.id,
+      sessionId: sid,
+      mode: 'queue',
+      content: [{ type: 'text', text }],
+    }, ac.signal);
+
+    const waited = await sc.wait({
+      sessionId: sid, timeoutMs: JOB_WAIT_MS, afterSeq: before, maxMessages: 8,
+    }, ac.signal);
+
+    const texts = pickAssistantText(waited?.output?.records, before);
+    if (texts.length) {
+      const reply = texts.join('\n\n').slice(0, 8000);
+      store.appendMessage(convId, 'assistant', reply);
+      job.reply = reply;
+      job.status = 'done';
+    } else if (waited?.reason === 'timeout') {
+      job.status = 'error';
+      job.error = '话已经送进去了，但 ' + Math.round(JOB_WAIT_MS / 1000) + ' 秒内没等到回复（它可能还在忙）';
+    } else {
+      job.status = 'error';
+      job.error = '它跑完了，但没摘到文字回复（可能只做了工具调用）';
+    }
+  } catch (e) {
+    job.status = 'error';
+    job.error = String(e?.message ?? e).slice(0, 300);
+  } finally {
+    job.endedAt = Date.now();
+    // 一次房间发言只喂一次身体；无论回复成败都算发生过
+    if (SOMA) {
+      try {
+        SOMA.tick(Date.now());
+        SOMA.react({ type: 'message', text }, Date.now());
+        saveState(SOMA);
+        pushPoint(SOMA, Date.now());
+        saveSeries();
+      } catch { /* 身体算挂不该让 job 卡住 */ }
+    }
+  }
+}
+
 function send(res, data, status = 200) {
   const body = JSON.stringify(data);
   res.statusCode = status;
@@ -558,9 +677,21 @@ export function apply(ctx, config = {}) {
         text(context) {
           try {
             if (!SOMA) return '';
-            const cwd = context?.agent?.session?.header?.cwd ?? '';
+            const header = context?.agent?.session?.header ?? {};
+            const cwd = header.cwd ?? '';
+            // 两条路，满足一条就注入：
+            //   ① targets / workspaceAllow 命中 —— 整个 workspace 都是这具身体
+            //   ② 接入模式下的那个会话 —— 身体只跟着她走，不串到同一个 workspace 的别的会话
             const hit = matchTarget(cwd, targets, workspaceAllow);
-            if (!hit) return '';
+            let onPurpose = false;
+            if (!hit) {
+              const cs = store.getConsciousness();
+              if (cs.mode === 'session' && cs.sessionId) {
+                const sid = String(header.id || context?.agent?.session?.id || '');
+                onPurpose = !!sid && sid === cs.sessionId;
+              }
+            }
+            if (!hit && !onPurpose) return '';
             SOMA.tick(Date.now());
             const text = SOMA.render({ lang, mode: 'body' });
             return text || '';
@@ -763,6 +894,37 @@ function safeMsg(e) {
     .replace(/\/(?:home|Users|var|tmp|etc)\/[^\s'"\n\r]*/g, '<path>')
     .slice(0, 200);
 }
+
+// ── 接入模式：把房间的话投给一个真实 DSH 会话 ─────────────────
+// 那个会话有自己的 preset、记忆、工具和上下文 —— 它就是「她」。
+// 插件不读它的记忆、不改它的人设，只负责把话送到、把回话接回来。
+const resolveSessionTarget = (rawId) => {
+  const sid = String(rawId || '').trim();
+  if (!sid) return { ok: false, error: '还没指定要接入哪个 DSH 会话' };
+  const sessions = typeof ctx.get === 'function' ? ctx.get('sessions') : null;
+  if (!sessions || typeof sessions.get !== 'function') {
+    return { ok: false, error: '这个 DSH 没有 sessions 服务，接不了会话（版本太旧？）' };
+  }
+  if (!sessions.get(sid)) return { ok: false, error: '找不到会话 ' + sid + '（可能已经删了）' };
+  const sc = typeof ctx.get === 'function' ? ctx.get('sessionController') : null;
+  if (!sc || typeof sc.prompt !== 'function' || typeof sc.wait !== 'function') {
+    return { ok: false, error: '这个 DSH 没有 sessionController 服务，投不了话（版本太旧？）' };
+  }
+  return { ok: true, sc, sid };
+};
+
+/** 接入模式下的房间发言：立刻收下、后台跑、错误落到 job 上。 */
+const chatViaSession = async ({ res, text, convId, cs }) => {
+  const target = resolveSessionTarget(cs.sessionId);
+  if (!target.ok) return deny(res, target.error, 400);
+  const flying = findRunningJob(target.sid);
+  if (flying) {
+    return deny(res, '上一条还在等它回话，等它回来再发（不然两次回复会串）', 409);
+  }
+  const job = newChatJob({ sessionId: target.sid, convId });
+  void runChatJob({ job, sc: target.sc, sid: target.sid, text, convId });
+  return send(res, { ok: true, accepted: true, jobId: job.id, status: 'running' }, 202);
+};
 
 const mountRoutes = (server) => {
     const guard = (req, res) => {
@@ -1079,7 +1241,19 @@ const mountRoutes = (server) => {
           if (req.method !== 'POST') return deny(res, 'method not allowed', 405);
           try {
             const body = JSON.parse((await readBody(req)) || '{}');
-            return send(res, { ok: true, item: store.createConversation(body.title || '新会话') });
+            const backend = body.backend === 'session' ? 'session' : 'embedded';
+            // 接入式会话必须记清接的是谁；没给就拒，不建一条「来源不明」的记录
+            if (backend === 'session') {
+              const target = resolveSessionTarget(body.sessionId);
+              if (!target.ok) return deny(res, target.error, 400);
+            }
+            return send(res, {
+              ok: true,
+              item: store.createConversation(body.title || '新会话', {
+                backend,
+                sessionId: backend === 'session' ? body.sessionId : '',
+              }),
+            });
           } catch (e) { return deny(res, safeMsg(e), 400); }
         },
       }),
@@ -1216,6 +1390,82 @@ const mountRoutes = (server) => {
           } catch (e) { return deny(res, safeMsg(e), 400); }
         },
       }),
+      // ── 对话意识来源：内置 / 接入 DSH 会话 ──
+      server.register({
+        kind: 'exact',
+        path: '/__soma/consciousness',
+        handler: async (req, res) => {
+          if (!guardWrite(req, res)) return undefined;
+          if (req.method === 'GET' || req.method === 'HEAD') {
+            const sc = typeof ctx.get === 'function' ? ctx.get('sessionController') : null;
+            return send(res, {
+              ok: true,
+              current: store.getConsciousness(),
+              canSession: !!sc,
+            });
+          }
+          if (req.method !== 'PUT' && req.method !== 'POST') return deny(res, 'method not allowed', 405);
+          try {
+            const body = JSON.parse((await readBody(req)) || '{}');
+            const mode = String(body.mode || '');
+            if (mode !== 'embedded' && mode !== 'session') {
+              return deny(res, 'mode 只能是 embedded（内置意识）或 session（接入 DSH 会话）', 400);
+            }
+            if (mode === 'session') {
+              const target = resolveSessionTarget(body.sessionId);
+              if (!target.ok) return deny(res, target.error, 400);
+            }
+            const next = store.saveConsciousness({ mode, sessionId: body.sessionId });
+            return send(res, { ok: true, current: next });
+          } catch (e) { return deny(res, safeMsg(e), 400); }
+        },
+      }),
+
+      // ── 可接入的 DSH 会话列表（给「接入」页的下拉）──
+      server.register({
+        kind: 'exact',
+        path: '/__soma/sessions',
+        handler: async (req, res) => {
+          if (!guardWrite(req, res)) return undefined;
+          if (req.method !== 'GET' && req.method !== 'HEAD') return deny(res, 'method not allowed', 405);
+          try {
+            const sessions = typeof ctx.get === 'function' ? ctx.get('sessions') : null;
+            if (!sessions || typeof sessions.list !== 'function') {
+              return deny(res, '这个 DSH 没有 sessions 服务，列不出会话（版本太旧？）', 400);
+            }
+            const list = [];
+            for (const s of sessions.list()) {
+              const id = String(s?.id || '');
+              if (!id) continue;
+              const header = s?.header || {};
+              list.push({
+                id,
+                title: String(header.title || s?.title || ''),
+                cwd: String(header.cwd || ''),
+                preset: String(header.agentPreset || ''),
+              });
+            }
+            return send(res, { ok: true, current: store.getConsciousness(), sessions: list });
+          } catch (e) { return deny(res, safeMsg(e), 400); }
+        },
+      }),
+
+      // ── 接入模式的回音：前端轮询这个 ──
+      server.register({
+        kind: 'exact',
+        path: '/__soma/chat-job',
+        handler: async (req, res) => {
+          if (!guardWrite(req, res)) return undefined;
+          if (req.method !== 'GET' && req.method !== 'HEAD') return deny(res, 'method not allowed', 405);
+          let id = '';
+          try { id = String(new URL(req.url, 'http://localhost').searchParams.get('id') || ''); } catch { id = ''; }
+          if (!id) return deny(res, '缺少 id', 400);
+          const job = CHAT_JOBS.get(id);
+          if (!job) return deny(res, '这个 job 不存在或已经过期（保留 5 分钟）', 404);
+          return send(res, { ok: true, job: publicJob(job) });
+        },
+      }),
+
       // ── 对话（真的调模型）──
       server.register({
         kind: 'exact',
@@ -1229,6 +1479,21 @@ const mountRoutes = (server) => {
             const convId = body.conversationId;
             if (!text) return deny(res, 'text required', 400);
             if (!convId) return deny(res, 'conversationId required', 400);
+
+            // 来源要绑死：一条会话是谁在说，就一直是谁在说。
+            // 不校验的话，接入模式下往「内置会话」里发会把两种声音混进同一份记录。
+            const cs = store.getConsciousness();
+            const convMeta = store.getConversation(convId);
+            if (cs.mode === 'session') {
+              if (convMeta.backend !== 'session') {
+                return deny(res, '这条是「内置」来源的会话，不能往里发接入对话 —— 在房间里会自动开一条接入会话', 400);
+              }
+              // 接入模式：不调本插件的模型 —— 这句话投给指定的 DSH 会话，由它来答。
+              return chatViaSession({ res, text, convId, cs });
+            }
+            if (convMeta.backend === 'session') {
+              return deny(res, '这条是接入会话（另一半说的），内置意识不能冒充它 —— 去「记忆源」页切到接入再发', 400);
+            }
 
             const cfg = store.getLlm();
             if (!cfg.apiKey) return deny(res, '还没配置接入：去「接入」页填 API Key', 400);

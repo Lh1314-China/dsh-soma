@@ -65,6 +65,27 @@ window.__ModuleLoader__.load({
       }
     };
 
+    // ── 说话：内置模式同步回，接入模式异步等 ──────────────────────
+    // 后端在接入模式下会立刻回 202 + jobId（因为可能要等对方一两分钟），
+    // 这里统一成「一个 Promise 一个结果」，房间页和会话页就不用各写一套。
+    const chatSend = async (convId, text) => {
+      const first = await api('POST', '/__soma/chat', { conversationId: convId, text });
+      if (!first.ok) return { ok: false, error: first.error || '发送失败' };
+      if (first.reply !== undefined) return { ok: true, reply: first.reply };   // 内置模式
+      if (!first.jobId) return { ok: false, error: '服务端没有返回回复，也没给 jobId' };
+      const deadline = Date.now() + 130000;
+      while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 800));
+        const r = await jget(API + '/chat-job?id=' + encodeURIComponent(first.jobId));
+        if (!r.ok) return { ok: false, error: r.error || '轮询回复失败' };
+        const job = r.job || {};
+        if (job.status === 'running') continue;
+        if (job.status === 'done') return { ok: true, reply: job.reply };
+        return { ok: false, error: job.error || '没有回复' };
+      }
+      return { ok: false, error: '等了很久还没回来（超过 130 秒）—— 它可能还在忙，回头看看' };
+    };
+
     // asset:xxx → /__soma/asset?name=xxx（浏览器不许 http 页面读 file://）
     const assetUrl = (src) => (typeof src === 'string' && src.startsWith('asset:'))
       ? API + '/asset?name=' + encodeURIComponent(src.slice(6))
@@ -232,10 +253,15 @@ window.__ModuleLoader__.load({
       const [p, setP] = useState(null);
       const [msg, setMsg] = useState('');
       const [err, setErr] = useState('');
+      // 接入模式下这套人设不参与对话 —— 数据留着，但现在是冷冻的
+      const [frozen, setFrozen] = useState(false);
       useEffect(() => {
         jget('/__soma/persona').then((r) => {
           if (r.ok) setP(r.persona);
           else setErr(r.error || '接口没有响应——host 可能还没重启');
+        });
+        jget('/__soma/consciousness').then((r) => {
+          if (r.ok && r.current && r.current.mode === 'session') setFrozen(true);
         });
       }, []);
       if (err) return h('div', { style: { padding: 20, fontSize: 13, color: 'rgba(255,150,150,0.95)', lineHeight: 1.7 } },
@@ -248,6 +274,17 @@ window.__ModuleLoader__.load({
       };
       const tags = (p.traits || []).join('、');
       return h('div', { style: { flex: 1, overflow: 'auto', padding: '14px 18px', fontSize: 13 } },
+        frozen
+          ? h('div', {
+              style: {
+                marginBottom: 14, padding: '10px 12px', borderRadius: 10, fontSize: 12, lineHeight: 1.6,
+                border: '1px solid rgba(255,190,120,0.45)', background: 'rgba(255,190,120,0.08)', color: 'rgba(255,210,160,0.95)',
+              },
+            },
+              h('div', { style: { fontWeight: 700, marginBottom: 2 } }, '这套人设已冷冻'),
+              h('div', null, '房间现在接入的是一个 DSH 会话，说话的是它自己的人设。这里改什么都只保存在本地，不会影响那句话。'),
+              h('div', { style: { opacity: 0.75, marginTop: 2 } }, '想让它重新生效：去「记忆源」页切回「内置意识」。'))
+          : null,
         h(Row, { label: '名字' }, h('input', { style: fieldStyle, value: p.name || '', placeholder: '她叫什么', onChange: (e) => setP({ ...p, name: e.target.value }) })),
         h(Row, { label: '称号', hint: '可空' }, h('input', { style: fieldStyle, value: p.title || '', placeholder: '比如「守夜人」', onChange: (e) => setP({ ...p, title: e.target.value }) })),
         h(Row, { label: '性格', hint: '用顿号分隔' }, h('input', { style: fieldStyle, value: tags, placeholder: '温柔、有点傲娇、话少', onChange: (e) => setP({ ...p, traits: e.target.value.split(/[、,，]/).map((x) => x.trim()).filter(Boolean) }) })),
@@ -895,9 +932,13 @@ window.__ModuleLoader__.load({
         const t = draft.trim();
         if (!t || busy || !cur) return;
         setBusy(true); setDraft('');
-        const r = await api('POST', '/__soma/chat', { conversationId: cur.id, text: t });
-        if (r.ok) { setCur(r.conversation); await load(); }
-        else setErr(r.error || '发送失败（接入页配好 API Key 了吗？）');
+        const r = await chatSend(cur.id, t);
+        if (r.ok) {
+          // 两种模式都同一条路：重新读一次会话，拿到刚落下的两条
+          const fresh = await jget('/__soma/conversation?id=' + encodeURIComponent(cur.id));
+          if (fresh.ok) setCur(fresh.item);
+          await load();
+        } else setErr(r.error || '发送失败');
         setBusy(false);
       };
       const archive = async (id, v) => {
@@ -934,7 +975,8 @@ window.__ModuleLoader__.load({
                   },
                 },
                   h('div', { style: { fontSize: 12, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, c.title || '新会话'),
-                  h('div', { style: { fontSize: 10, opacity: 0.45, marginTop: 2 } }, (c.count || 0) + ' 条 · ' + new Date(c.updatedAt || 0).toLocaleDateString('zh-CN')),
+                  h('div', { style: { fontSize: 10, opacity: 0.45, marginTop: 2 } },
+                    (c.backend === 'session' ? '接入' : '内置') + ' · ' + (c.count || 0) + ' 条 · ' + new Date(c.updatedAt || 0).toLocaleDateString('zh-CN')),
                 )),
           ),
         ),
@@ -978,12 +1020,36 @@ window.__ModuleLoader__.load({
       const [data, setData] = useState(null);
       const [err, setErr] = useState('');
       const [msg, setMsg] = useState('');
+      // 对话意识：第一选择是「谁在说这个屋子里的话」
+      const [consc, setConsc] = useState(null);
+      const [canSession, setCanSession] = useState(false);
+      const [dshList, setDshList] = useState([]);
+      const [selSid, setSelSid] = useState('');
       const load = useCallback(async () => {
         const r = await jget('/__soma/memory-sources');
         if (r.ok) setData(r);
         else setErr(r.error || '接口没有响应——host 可能还没重启');
       }, []);
       useEffect(() => { load(); }, [load]);
+      // 意识来源 + 可接入的 DSH 会话
+      useEffect(() => {
+        jget('/__soma/consciousness').then((r) => {
+          if (r.ok) { setConsc(r.current); setCanSession(!!r.canSession); setSelSid((r.current && r.current.sessionId) || ''); }
+        });
+        jget('/__soma/sessions').then((r) => { if (r.ok) setDshList(r.sessions || []); });
+      }, []);
+      const setMode = async (mode, sessionId) => {
+        const sid = sessionId !== undefined ? sessionId : (consc && consc.sessionId) || '';
+        if (mode === 'session' && !sid) { setMsg('先在右边选一个 DSH 会话'); return; }
+        const r = await api('PUT', '/__soma/consciousness', { mode, sessionId: sid });
+        if (r.ok) {
+          setConsc(r.current);
+          setSelSid((r.current && r.current.sessionId) || '');
+          setMsg(r.current.mode === 'session'
+            ? '已接入：房间的话会投给它，内置人设 / API / 记忆全部冻结'
+            : '已切回内置意识：恢复用「接入」页的模型和下面的记忆源');
+        } else setMsg('切换失败：' + (r.error || '未知错误'));
+      };
       const pick = async (src) => {
         // 外部源（cortex / affection）要么走环境变量白名单，要么把安全闸打开
         const mustGate = src.id === 'cortex' || src.id === 'affection';
@@ -1030,8 +1096,71 @@ window.__ModuleLoader__.load({
       };
       if (err) return h('div', { style: { padding: 20, fontSize: 13, color: 'rgba(255,150,150,0.95)' } }, '读取失败：' + err);
       if (!data) return h('div', { style: { padding: 20, opacity: 0.6, fontSize: 13 } }, '检测中…');
+      const C = consc || { mode: 'embedded', sessionId: '' };
+      const badgeOn = { fontSize: 10, padding: '1px 6px', borderRadius: 5, background: 'rgba(122,199,176,0.85)', color: '#08201a' };
       return h('div', { style: { flex: 1, minHeight: 0, overflow: 'auto', padding: '14px 18px', fontSize: 13 } },
-        h('div', { style: { fontSize: 12, opacity: 0.65, lineHeight: 1.6, marginBottom: 14 } }, '她说话时，会从哪套记忆里想起事情。外部记忆（cortex / affection）要先把下面的安全闸打开。'),
+
+        // ── 对话意识（第一选择：谁在说话）──
+        h('div', { style: { marginBottom: 20 } },
+          h('div', { style: { fontSize: 13, fontWeight: 700, marginBottom: 4 } }, '对话意识 · 谁在说这个屋子里的话'),
+          h('div', { style: { fontSize: 11, opacity: 0.62, lineHeight: 1.7, marginBottom: 10 } },
+            '内置 = 插件自己调「接入」页的模型来说，记忆用下面的内置记忆源。完全隔离，给只想玩玩的场合。',
+            h('br'),
+            '接入 = 把话投给一个 DSH 会话，由那个会话（自己的人设、记忆、工具）来答。内置人设、API、记忆全部冻结 —— 它们不是那条会话的一部分。'),
+
+          // 内置
+          h('div', {
+            onClick: () => setMode('embedded'),
+            style: {
+              cursor: 'pointer', marginBottom: 8, padding: '11px 14px', borderRadius: 12,
+              border: C.mode !== 'session' ? '2px solid rgba(122,199,176,0.9)' : '1px solid rgba(255,255,255,0.10)',
+              background: C.mode !== 'session' ? 'rgba(122,199,176,0.10)' : 'rgba(10,14,26,0.4)',
+            },
+          },
+            h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+              h('span', { style: { fontSize: 13, fontWeight: 600 } }, '内置意识（隔离）'),
+              C.mode !== 'session' ? h('span', { style: badgeOn }, '当前') : null),
+            h('div', { style: { fontSize: 11, opacity: 0.6, marginTop: 4, lineHeight: 1.6 } },
+              '自带一套人格。内置记忆是它自己的，和外部的 cortex 完全隔离 —— 怎么玩都不会写进别人的记忆体系。')),
+
+          // 接入
+          h('div', {
+            style: {
+              padding: '11px 14px', borderRadius: 12,
+              border: C.mode === 'session' ? '2px solid rgba(122,199,176,0.9)' : '1px solid rgba(255,255,255,0.10)',
+              background: C.mode === 'session' ? 'rgba(122,199,176,0.10)' : 'rgba(10,14,26,0.4)',
+            },
+          },
+            h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+              h('span', { style: { fontSize: 13, fontWeight: 600 } }, '接入 DSH 会话（她的意识）'),
+              C.mode === 'session' ? h('span', { style: badgeOn }, '当前') : null,
+              !canSession ? h('span', { style: { fontSize: 10, padding: '1px 6px', borderRadius: 5, background: 'rgba(255,120,120,0.2)', color: 'rgba(255,150,150,0.9)' } }, '这个 DSH 不支持') : null),
+            h('div', { style: { fontSize: 11, opacity: 0.6, marginTop: 4, marginBottom: 8, lineHeight: 1.6 } },
+              '房间的每句话都投给它，回答从那边的回答里摘回来。它记得的就是它记得的，插件不替它记、也不替它改。'),
+            dshList.length === 0
+              ? h('div', { style: { fontSize: 11, opacity: 0.5 } }, '还没读到会话 —— DSH 里至少要有一个会话')
+              : h('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
+                  h('select', {
+                    value: selSid,
+                    onChange: (e) => setSelSid(e.target.value),
+                    disabled: !canSession,
+                    style: { flex: 1, minWidth: 0, fontSize: 12, padding: '6px 8px', borderRadius: 8, border: '1px solid rgba(255,255,255,0.14)', background: 'rgba(10,14,26,0.6)', color: 'inherit' },
+                  },
+                    h('option', { value: '' }, '选一个 DSH 会话…'),
+                    dshList.map((s) => h('option', { key: s.id, value: s.id },
+                      (s.title || s.id).slice(0, 24) + (s.cwd ? ' · ' + String(s.cwd).split(/[\\/]/).filter(Boolean).slice(-1)[0] : ''))),
+                  ),
+                  h('button', {
+                    onClick: () => setMode('session', selSid),
+                    disabled: !canSession || !selSid,
+                    style: { border: 'none', borderRadius: 9, padding: '7px 14px', cursor: (!canSession || !selSid) ? 'default' : 'pointer', background: (!canSession || !selSid) ? 'rgba(122,199,176,0.25)' : 'rgba(122,199,176,0.85)', color: '#08201a', fontSize: 12, fontWeight: 700 },
+                  }, '接入'),
+                ),
+            C.mode === 'session' ? h('div', { style: { fontSize: 11, color: 'rgba(255,200,140,0.85)', marginTop: 8, lineHeight: 1.6 } },
+              '已接入 —— 内置人设页现在是冷冻状态；「接入」页的 API 不会再用；下面的内部记忆源不影响这个房间。') : null),
+        ),
+
+        h('div', { style: { fontSize: 12, opacity: 0.65, lineHeight: 1.6, marginBottom: 14 } }, '内置意识说话时，会从哪套记忆里想起事情。外部记忆（cortex / affection）要先把下面的安全闸打开。'),
 
         // ── 安全闸（默认关）──
         h('div', {
@@ -1132,6 +1261,9 @@ window.__ModuleLoader__.load({
         try { return localStorage.getItem('soma-room-conv') || ''; } catch { return ''; }
       });
       const [convList, setConvList] = useState([]);
+      // 对话意识来源：embedded（插件自己说）/ session（投给指定 DSH 会话）
+      const [cons, setCons] = useState({ mode: 'embedded', sessionId: '' });
+      const [consLabel, setConsLabel] = useState('');   // 接入的会话标题（列表里那份）
       const cfg = (view && view.config) || props?.config || {};
       // host 的能力清单（旧 host 不会下发 → 当空数组处理，按钮就不显示，不会点出 405）
       const features = (view && view.features) || [];
@@ -1221,6 +1353,19 @@ window.__ModuleLoader__.load({
           // 会话列表顺带刷新（房间顶部下拉要用 —— 会话页新建的会话也会出现在这里）
           const cl = await jget('/__soma/conversations');
           if (cl && cl.ok) setConvList(cl.items || []);
+          // 对话意识来源：决定房间这句话是插件自己答，还是投给某个 DSH 会话
+          const cs = await jget('/__soma/consciousness');
+          if (cs && cs.ok) {
+            const c = cs.current || { mode: 'embedded', sessionId: '' };
+            setCons(c);
+            if (c.mode === 'session' && c.sessionId) {
+              const sl = await jget('/__soma/sessions');
+              if (sl && sl.ok) {
+                const hit = (sl.sessions || []).find((x) => x.id === c.sessionId);
+                setConsLabel(hit ? (hit.title || hit.id) : '');
+              }
+            } else setConsLabel('');
+          }
         } else {
           setErr(r?.error || '读取失败');
         }
@@ -1298,11 +1443,20 @@ window.__ModuleLoader__.load({
         setDraft('');
         try {
           let convId = roomConv;
-          if (!convId) {
-            const c = await api('POST', '/__soma/conversations', { title: '房间对话' });
+          // 来源要对得上：内置会话不该被当成接入会话的分身，反过来也一样。
+          // 房间换了意识来源就自动开一条新的，旧的那条留在「会话」页里当历史。
+          const curMeta = convList.find((c) => c.id === convId);
+          const mismatch = curMeta && (cons.mode === 'session' ? curMeta.backend !== 'session' : curMeta.backend === 'session');
+          if (!convId || mismatch) {
+            const c = await api('POST', '/__soma/conversations', {
+              title: cons.mode === 'session' ? '接入对话' : '房间对话',
+              backend: cons.mode === 'session' ? 'session' : 'embedded',
+              sessionId: cons.mode === 'session' ? cons.sessionId : '',
+            });
             if (c.ok) { convId = c.item.id; setRoomConv(convId); try { localStorage.setItem('soma-room-conv', convId); } catch { /* ignore */ } }
+            else { setChat((c2) => [...c2, { role: 'err', text: '开新会话失败：' + (c.error || '未知错误'), at: Date.now() }]); setBusy(false); return; }
           }
-          const r = await api('POST', '/__soma/chat', { conversationId: convId, text });
+          const r = await chatSend(convId, text);
           if (r.ok) {
             setChat((c) => [...c, { role: 'soma', text: r.reply, at: Date.now() }]);
             if (ttsOn) speak(r.reply);   // 开关开着：她每句回复都念出来
@@ -1357,20 +1511,32 @@ window.__ModuleLoader__.load({
         h('span', { style: { fontWeight: 600, fontSize: 13 } }, '身体'),
         h('div', { style: { display: 'flex', gap: 4, marginLeft: 8, flexWrap: 'wrap' } },
           // 房间同步哪个会话（只在房间页显示，别占别的页面的地方）
-          tab === 'home' ? h('select', {
-            title: '房间对话同步到哪个会话',
-            value: roomConv,
-            onChange: (e) => {
-              const v = e.target.value;
-              setRoomConv(v);
-              try { if (v) localStorage.setItem('soma-room-conv', v); else localStorage.removeItem('soma-room-conv'); } catch { /* ignore */ }
-              setChat([]);
-            },
-            style: { fontSize: 11, padding: '3px 6px', borderRadius: 7, border: '1px solid rgba(255,255,255,0.14)', background: 'rgba(10,14,26,0.6)', color: 'inherit', maxWidth: 150 },
-          },
-            h('option', { value: '' }, '房间新会话'),
-            convList.map((c) => h('option', { key: c.id, value: c.id }, (c.title || c.id).slice(0, 18))),
-          ) : null,
+          // 接入模式下不显示插件会话下拉：这句话不由插件答，选了也没意义
+          tab === 'home'
+            ? (cons.mode === 'session'
+                ? h('span', {
+                    title: '这句话会投给这个 DSH 会话，由它来答（不是你正在看的那个界面）',
+                    style: {
+                      fontSize: 11, padding: '3px 8px', borderRadius: 7, maxWidth: 180,
+                      background: 'rgba(122,199,176,0.16)', color: '#9be8c8',
+                      whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+                    },
+                  }, '接入 · ' + (consLabel || (cons.sessionId || '').slice(0, 12) || '未指定'))
+                : h('select', {
+                    title: '房间对话同步到哪个会话',
+                    value: roomConv,
+                    onChange: (e) => {
+                      const v = e.target.value;
+                      setRoomConv(v);
+                      try { if (v) localStorage.setItem('soma-room-conv', v); else localStorage.removeItem('soma-room-conv'); } catch { /* ignore */ }
+                      setChat([]);
+                    },
+                    style: { fontSize: 11, padding: '3px 6px', borderRadius: 7, border: '1px solid rgba(255,255,255,0.14)', background: 'rgba(10,14,26,0.6)', color: 'inherit', maxWidth: 150 },
+                  },
+                    h('option', { value: '' }, '房间新会话'),
+                    convList.map((c) => h('option', { key: c.id, value: c.id }, (c.title || c.id).slice(0, 18))),
+                  ))
+            : null,
           [['home', '房间'], ['sessions', '会话'], ['data', '数据'], ['persona', '人设'], ['memory', '记忆'], ['memsrc', '记忆源'], ['wallpaper', '视频'], ['music', '音乐'], ['voice', '语音'], ['llm', '接入']].map(([k, label]) => h('button', {
             key: k,
             onClick: () => setTab(k),
