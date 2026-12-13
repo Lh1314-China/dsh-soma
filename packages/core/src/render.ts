@@ -1,6 +1,7 @@
 import type { SomaState, RenderOptions } from './types.ts';
 import { clamp } from './util.ts';
 import { LIBIDO_LINE, WANT_TOUCH_LINE, HEAT_HALF } from './desire.ts';
+import { activeAftereffects, AFT_TEXT, hasAftereffect } from './aftereff.ts';
 
 const PHASE_ZH: Record<string, string> = {
   menstrual: '经期',
@@ -46,6 +47,29 @@ function timeOfDayLine(hour: number, zh: boolean): string {
   }
   if (hour >= 2 && hour < 5) {
     return zh ? '最沉的时候，连翻身都嫌费力。' : 'The heaviest hours; even turning over feels like work.';
+  }
+  return '';
+}
+
+/**
+ * 不舒服要具体：哪儿、什么样。
+ * 笼统的「痛 0.55」不算身体感；「小腹一阵一阵地坠」才算。
+ */
+function painLine(s: SomaState, zh: boolean, hasChill: boolean): string {
+  if (s.cycle.phase === 'menstrual' && s.cycle.cramps > 0.4) {
+    const kind = s.cycle.cramps > 0.7 ? '绞' : '坠';
+    return zh
+      ? `小腹一阵一阵地${kind}着疼，腰跟着发酸。经期第 ${s.cycle.day} 天。`
+      : `Cramping in waves; the lower back aches with it. Day ${s.cycle.day}.`;
+  }
+  if (hasChill) {
+    return zh ? '喉咙发痒，咽口水有点疼。' : 'Throat tickles; swallowing stings.';
+  }
+  if (s.body.fatigue > 0.85) {
+    return zh ? '肩颈硬得像块板，转头有点滞。' : 'Neck and shoulders stiff as a board.';
+  }
+  if (s.body.pain > 0.5) {
+    return zh ? '身上有一处闷闷地疼，说不上来具体在哪儿。' : 'A dull ache somewhere, hard to place.';
   }
   return '';
 }
@@ -101,11 +125,14 @@ export function render(s: SomaState, opts: RenderOptions = {}): string {
 
   const phaseZh = PHASE_ZH[s.cycle.phase] ?? '周期';
   const phaseEn = PHASE_EN[s.cycle.phase] ?? s.cycle.phase;
-  if (s.cycle.phase === 'menstrual') {
-    pushBody(zh ? `小腹坠着，腰发酸，整个人懒懒的。${phaseZh}第 ${s.cycle.day} 天。` : `Day ${s.cycle.day} of your ${phaseEn}; lower belly heavy, back aching.`);
-  } else if (s.cycle.phase === 'premenstrual') {
+  if (s.cycle.phase === 'premenstrual') {
     pushBody(zh ? '胸口有点闷，容易烦，也容易饿。' : 'A tightness in the chest; easier to get irritated or hungry.');
   }
+  // 不舒服要具体：经期 / 着凉 / 肩颈 / 闷痛，一次只说最明显的一处
+  const afs = activeAftereffects(s, now);
+  const chill = afs.some((a) => a.key === 'chill');
+  const pain = painLine(s, zh, chill);
+  if (pain) lines.push(pain);
 
   // ── 时间感：身体知道现在几点 ──
   // 不新增状态，读钟就行。和「困」那一条重复时不重复说。
@@ -113,6 +140,13 @@ export function render(s: SomaState, opts: RenderOptions = {}): string {
   const tod = timeOfDayLine(hour, zh);
   const alreadySaidSleepy = h.adenosine > 0.75 && (hour >= 23 || hour < 2);
   if (tod && !alreadySaidSleepy) lines.push(tod);
+
+  // ── 身体的尾巴：昨天留下的 ──
+  // 延续感：熬夜、过劳、着凉、经期结束，都会留到第二天
+  for (const a of afs.slice(0, 3)) {
+    const pair = AFT_TEXT[a.key];
+    if (pair) lines.push(zh ? pair[0] : pair[1]);
+  }
 
   // ── 刚才：感官印记 ──
   // 这是「感受生活」的入口：不是激素，是刚才碰到、闻到、尝到的东西。
@@ -188,6 +222,12 @@ export function render(s: SomaState, opts: RenderOptions = {}): string {
     lines.push(zh ? '要不要、到哪一步，是你自己的事。' : 'Whether and how far is your own call.');
   }
 
+  // ── 不由你：身体不听话 ──
+  // 不是「你累了」，是「它不听你的了」——细活做不了，看东西慢半拍
+  if (b.fatigue > 0.9) {
+    lines.push(zh ? '手有点抖，细活做不了。' : 'Hands are unsteady; fine work is out.');
+  }
+
   // ── 身体在催：越界够久才开口 ──
   // 只取最急的一条；只报状态 + 倾向，不带命令。
   const active = (Array.isArray(s.urges) ? s.urges : []).filter((u) => u.at > 0);
@@ -237,6 +277,7 @@ export function renderNumbers(s: SomaState) {
     senses: Array.isArray(s.senses) ? s.senses.slice(-6) : [],
     lastTouch: s.lastTouch ?? null,
     urges: Array.isArray(s.urges) ? s.urges.filter((u) => u.at > 0) : [],
+    aftereffects: activeAftereffects(s, Date.now()),
     attached: s.attached !== false,
     heatHalf: HEAT_HALF,
     hope: clamp(s.bond.affinity / 100),

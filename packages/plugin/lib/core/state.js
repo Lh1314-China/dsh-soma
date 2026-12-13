@@ -119,6 +119,8 @@ export function defaultState(opts = {}) {
         lastTouch: null,
         urges: [],
         urgeLog: { day: '', byKey: {} },
+        aftereffects: [],
+        coldHitAt: [],
         attached: true,
         lastClimaxAt: 0,
         climaxN: 0,
@@ -223,6 +225,23 @@ export function normalizeState(raw, opts = {}) {
                 : {},
         }
         : { day: '', byKey: {} };
+    // 事件的尾巴：形状不对就丢
+    out.aftereffects = Array.isArray(raw.aftereffects)
+        ? raw.aftereffects
+            .filter((x) => x && typeof x.key === 'string' && typeof x.until === 'number')
+            .slice(0, 6)
+            .map((x) => ({
+            key: String(x.key).slice(0, 20),
+            at: Number(x.at) || 0,
+            until: Number(x.until) || 0,
+        }))
+        : [];
+    // 受冷记录：只留数字时间戳
+    out.coldHitAt = Array.isArray(raw.coldHitAt)
+        ? raw.coldHitAt.filter((x) => typeof x === 'number').slice(-12)
+        : [];
+    // 上一拍的周期阶段（识别「经期刚结束」）
+    out.meta.lastPhase = raw.meta && typeof raw.meta.lastPhase === 'string' ? raw.meta.lastPhase : '';
     // 缺字段 = 默认接上（老存档不该变成「卸下」）
     out.attached = raw.attached !== false;
     out.lastClimaxAt = Number(raw.lastClimaxAt) || 0;

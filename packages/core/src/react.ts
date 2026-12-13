@@ -5,6 +5,7 @@ import { applyBond } from './bond.ts';
 import { applyMessage } from './mood.ts';
 import { syncAffect } from './emotion.ts';
 import { clearUrge } from './urges.ts';
+import { addAftereffect } from './aftereff.ts';
 
 /** 一条感觉印记留多久：40 分钟。再长就不叫「刚才」了。 */
 export const SENSE_TTL_MS = 40 * 60 * 1000;
@@ -61,6 +62,10 @@ export function react(s: SomaState, event: SomaEvent, now: number): ReactResult 
       const where = String(event.where || '').trim().slice(0, 20);
       if (!q) return { ok: false, note: 'sense-needs-q' };
       pushSense(s, { ch, q, where, strength: i, at: now });
+      // 受冷：温度类事件里带凉/湿/雨，且够明显 → 记一笔（两次以上会留下着凉的尾巴）
+      if (ch === 'temp' && i >= 0.6 && /凉|冷|湿|雨|淋/.test(q)) {
+        s.coldHitAt = [...(Array.isArray(s.coldHitAt) ? s.coldHitAt : []), now].slice(-12);
+      }
       // 感官会轻轻推一下身体，但不喧宾夺主
       if (ch === 'smell') s.body.ghrelin = clamp(s.body.ghrelin + 0.05 * i);
       if (ch === 'temp' && /凉|冷/.test(q)) s.hormones.noradrenaline = clamp(s.hormones.noradrenaline + 0.03 * i);
@@ -120,11 +125,14 @@ export function react(s: SomaState, event: SomaEvent, now: number): ReactResult 
       return { ok: true };
     }
     case 'sleep': {
+      // 睡前就快撑不住了 → 醒来身上还沉
+      const wasOverworked = s.body.fatigue > 0.9;
       s.hormones.adenosine = 0;
       s.hormones.melatonin = clamp(0.6);
       s.body.fatigue = clamp(s.body.fatigue - 0.35);
       clearUrge(s, 'sleep');
       clearUrge(s, 'fatigue');
+      if (wasOverworked) addAftereffect(s, 'overwork', now);
       syncAffect(s);
       return { ok: true };
     }

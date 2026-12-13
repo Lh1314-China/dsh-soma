@@ -1665,6 +1665,12 @@ window.__ModuleLoader__.load({
                 ? h('div', { style: { fontSize: 11, color: 'rgba(255,200,140,0.9)', marginTop: 4 } },
                     '身体在催：' + ({ thirst: '渴', hunger: '饿', fatigue: '累', sleep: '困', pain: '不舒服' }[n.urges[0].key] || n.urges[0].key))
                 : null,
+              (n && Array.isArray(n.aftereffects) && n.aftereffects.length)
+                ? h('div', { style: { fontSize: 11, color: 'rgba(200,180,255,0.9)', marginTop: 4 } },
+                    '还带着：' + n.aftereffects.map((a) => ({
+                      'late-night': '熬夜的蒙', overwork: '过劳的沉', chill: '着凉的痒', 'period-after': '经期尾声',
+                    }[a.key] || a.key)).join('、'))
+                : null,
             ),
             h('div', { style: { fontSize: 12, fontWeight: 600, margin: '10px 0 6px' } }, '激素走势（近 6 小时）'),
             rows.map(([label, v, color]) => h('div', { key: label, style: { display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 } },

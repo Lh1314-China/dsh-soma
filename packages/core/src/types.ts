@@ -156,6 +156,19 @@ export interface UrgeLog {
   byKey: Record<string, number>;
 }
 
+/**
+ * 事件的尾巴：熬夜、累过头、着凉、经期结束，会留到第二天。
+ *
+ * 这是「延续感」：只有 40 分钟的「刚才」不够，身体要记得昨天。
+ */
+export interface Aftereffect {
+  /** late-night / overwork / chill / period-after */
+  key: string;
+  at: number;
+  /** 到期时间，过了自动消失 */
+  until: number;
+}
+
 /** 完整状态快照。 */
 export interface SomaState {
   meta: {
@@ -164,6 +177,8 @@ export interface SomaState {
     lastTickAt: number;
     /** 周期锚点日（1~28）。 */
     anchorDay: number;
+    /** 上一拍的周期阶段（用于识别「经期刚结束」）。 */
+    lastPhase?: string;
   };
   hormones: Hormones;
   body: Body;
@@ -180,6 +195,10 @@ export interface SomaState {
   urges: Urge[];
   /** 每天催了几次 —— 解决时 urge 被删，日计数留在这里。 */
   urgeLog: UrgeLog;
+  /** 事件的尾巴：熬夜、累过头、着凉、经期结束。 */
+  aftereffects: Aftereffect[];
+  /** 最近两小时受冷的时刻（着凉要累计够才生成尾巴）。 */
+  coldHitAt: number[];
   /** 身体是否接在身上：false = 冻结，tick 不推进，解冻从冻结点继续。 */
   attached: boolean;
   /** 最近一次 climax 时间（仅用于冷却判定）。 */

@@ -6,6 +6,7 @@ import { driftBond, syncCycle } from './bond.ts';
 import { syncAffect } from './emotion.ts';
 import { SENSE_TTL_MS } from './react.ts';
 import { syncUrges } from './urges.ts';
+import { syncAftereffects } from './aftereff.ts';
 
 /** 各激素的回归半衰（小时）：越小回得越快。 */
 const HALF = {
@@ -82,6 +83,8 @@ export function tick(s: SomaState, now: number = Date.now()): number {
   s.senses = (Array.isArray(s.senses) ? s.senses : []).filter((x) => now - x.at < SENSE_TTL_MS);
   // 越界够久 → 身体开始催
   syncUrges(s, now);
+  // 事件的尾巴：熬夜/经期结束/着凉（会留到第二天）
+  syncAftereffects(s, now);
   syncAffect(s);
   s.meta.lastTickAt = now;
   return capped;

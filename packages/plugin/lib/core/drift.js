@@ -5,6 +5,7 @@ import { driftBond, syncCycle } from './bond.js';
 import { syncAffect } from './emotion.js';
 import { SENSE_TTL_MS } from './react.js';
 import { syncUrges } from './urges.js';
+import { syncAftereffects } from './aftereff.js';
 /** 各激素的回归半衰（小时）：越小回得越快。 */
 const HALF = {
     prolactin: 2.0,
@@ -77,6 +78,8 @@ export function tick(s, now = Date.now()) {
     s.senses = (Array.isArray(s.senses) ? s.senses : []).filter((x) => now - x.at < SENSE_TTL_MS);
     // 越界够久 → 身体开始催
     syncUrges(s, now);
+    // 事件的尾巴：熬夜/经期结束/着凉（会留到第二天）
+    syncAftereffects(s, now);
     syncAffect(s);
     s.meta.lastTickAt = now;
     return capped;
