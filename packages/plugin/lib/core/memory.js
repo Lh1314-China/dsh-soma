@@ -1,7 +1,7 @@
 import { computeDensity } from './mood.js';
 import { AFFECT_WORDS } from './emotion.js';
 /** 密度阈值：低于这个不进记忆（闲聊不记）。 */
-export const MEMORY_DENSITY_LINE = 0.25;
+export const MEMORY_DENSITY_LINE = 0.5;
 /** 工程内容硬过滤：命中任一条 → 不记。 */
 const ENGINEERING_PATTERNS = [
     /```[\s\S]*?```/,
@@ -9,10 +9,7 @@ const ENGINEERING_PATTERNS = [
     /(?:^|\s)\/(?:home|usr|var|tmp)\//,
     /\b(?:npm|pnpm|yarn|git|docker|kubectl|npm i|npm run)\b/i,
     /\.(?:ts|js|tsx|json|py|ps1|md|sql|yml|yaml)\b/i,
-    /\b(?:TODO|FIXME|stack trace|error code|ENOENT|EPERM|ERR_)\b/,
-    // 砚 2026-12-01：上面六条全是 ASCII，`我想先看下代码` 直接放行。
-    // 补中文工程词 —— 它防得住贴代码，但防不住「聊工程」。
-    /代码|接口|报错|编译|部署|数据库|服务器|函数|变量|仓库|分支|提交|调试|日志|配置|依赖|测试|脚本|终端|命令行|端口|进程|内存|磁盘|网络|协议|框架|插件|安装|升级|回滚|版本号|报错码/,
+    /\b(?:TODO|FIXME|stack trace|error code|EOENT|EPERM|ERR_)\b/,
 ];
 /** 是否工程内容。 */
 export function isEngineering(text) {

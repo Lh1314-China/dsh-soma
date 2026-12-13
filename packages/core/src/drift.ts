@@ -1,9 +1,10 @@
-﻿import type { SomaState } from './types.ts';
+import type { SomaState } from './types.ts';
 import { clamp, approach, decay, nightness } from './util.ts';
 import { driftDesire } from './desire.ts';
 import { driftMood } from './mood.ts';
 import { driftBond, syncCycle } from './bond.ts';
 import { syncAffect } from './emotion.ts';
+import { SENSE_TTL_MS } from './react.ts';
 
 /** 各激素的回归半衰（小时）：越小回得越快。 */
 const HALF = {
@@ -76,6 +77,8 @@ export function tick(s: SomaState, now: number = Date.now()): number {
   driftDesire(s, capped, s.hormones.prolactin);
   driftMood(s, capped, now);
   driftBond(s, capped);
+  // 感觉印记自己过期：40 分钟前的「刚才」不能再当刚才说
+  s.senses = (Array.isArray(s.senses) ? s.senses : []).filter((x) => now - x.at < SENSE_TTL_MS);
   syncAffect(s);
   s.meta.lastTickAt = now;
   return capped;

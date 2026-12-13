@@ -102,6 +102,34 @@ export interface Bond {
   attachment: number;
 }
 
+/**
+ * 一条感觉印记：刚才碰到了什么、闻到了什么、尝到了什么。
+ *
+ * 它存在的理由很具体：激素是「身体内部」，而「感受生活」需要外部世界的入口。
+ * 印记会留 40 分钟 —— 人不会在下一秒就忘掉刚才那口热水。
+ */
+export interface SensoryMark {
+  /** 通道：touch / temp / smell / taste / sound / sight */
+  ch: string;
+  /** 质地或描述：凉 / 烫 / 软 / 糙 / 米饭的香 */
+  q: string;
+  /** 落在哪儿：手心 / 舌尖 / 鼻尖 / 后颈 / 脚底（可空） */
+  where: string;
+  /** 强度 0~1 */
+  strength: number;
+  at: number;
+}
+
+/** 最近一次身体接触（不是欲望数值，是触感记忆）。 */
+export interface TouchMemory {
+  kind: string;
+  where: string;
+  /** 温度：0 = 凉，1 = 烫；null = 不知道 */
+  warm: number | null;
+  durMin: number;
+  at: number;
+}
+
 /** 完整状态快照。 */
 export interface SomaState {
   meta: {
@@ -118,6 +146,12 @@ export interface SomaState {
   affect: Affect;
   mood: Mood;
   bond: Bond;
+  /** 最近的感觉印记（最多 6 条，40 分钟后清掉）。 */
+  senses: SensoryMark[];
+  /** 最近一次身体接触（触感记忆）。 */
+  lastTouch: TouchMemory | null;
+  /** 身体是否接在身上：false = 冻结，tick 不推进，解冻从冻结点继续。 */
+  attached: boolean;
   /** 最近一次 climax 时间（仅用于冷却判定）。 */
   lastClimaxAt: number;
   /** 累计次数（调试/成就感用）。 */
@@ -126,9 +160,9 @@ export interface SomaState {
 
 /** 事件。所有结算走 react()，单一来源。 */
 export type SomaEvent =
-  | { type: 'touch'; intensity?: number }
-  | { type: 'hug'; intensity?: number }
-  | { type: 'kiss'; intensity?: number }
+  | { type: 'touch' | 'hug' | 'kiss'; intensity?: number; where?: string; warm?: number; durMin?: number }
+  /** 感官印记：喝到烫的、摸到凉的、闻到饭香。 */
+  | { type: 'sense'; ch?: 'touch' | 'temp' | 'smell' | 'taste' | 'sound' | 'sight'; q?: string; where?: string; intensity?: number }
   | { type: 'climax' }
   | { type: 'praise' | 'quarrel' | 'reconcile' | 'apology' }
   | { type: 'eat' | 'drink' | 'sleep' | 'wake' }

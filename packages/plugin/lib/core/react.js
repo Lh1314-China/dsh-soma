@@ -3,6 +3,15 @@ import { applyTouch, applyClimax, syncDesire } from './desire.js';
 import { applyBond } from './bond.js';
 import { applyMessage } from './mood.js';
 import { syncAffect } from './emotion.js';
+/** 一条感觉印记留多久：40 分钟。再长就不叫「刚才」了。 */
+export const SENSE_TTL_MS = 40 * 60 * 1000;
+/** 最多同时留几条：不攒成日志。 */
+export const SENSE_MAX = 6;
+/** 塞一条感觉印记，顺手清掉过期的。 */
+function pushSense(s, mark) {
+    const list = Array.isArray(s.senses) ? s.senses : [];
+    s.senses = [...list.filter((x) => mark.at - x.at < SENSE_TTL_MS), mark].slice(-SENSE_MAX);
+}
 /**
  * 事件结算。所有「涨」都从这里进来，保证单一来源。
  * 不接受未知事件 —— 未知返回 ok:false，不静默吞掉。
@@ -15,9 +24,41 @@ export function react(s, event, now) {
         case 'kiss': {
             applyTouch(s, event.type, i);
             applyBond(s, 'intimate', i);
+            // 触感记忆：记的不是欲望数值，是「刚才被碰到的那一块，现在什么样」
+            const where = typeof event.where === 'string' ? event.where.trim().slice(0, 20) : '';
+            const warm = typeof event.warm === 'number' ? clamp(event.warm) : null;
+            s.lastTouch = {
+                kind: event.type,
+                where,
+                warm,
+                durMin: Math.max(0, Number(event.durMin) || 0),
+                at: now,
+            };
+            // 被碰过也算一条感觉印记 —— 皮肤上留着的，不该只有数字
+            pushSense(s, { ch: 'touch', q: event.type, where, strength: i, at: now });
             syncDesire(s);
             syncAffect(s);
             return { ok: true, note: event.type };
+        }
+        // 感官：喝到烫的、摸到凉的、闻到饭香。这是身体和「生活」之间的入口。
+        case 'sense': {
+            const ch = String(event.ch || 'touch').slice(0, 12);
+            const q = String(event.q || '').trim().slice(0, 60);
+            const where = String(event.where || '').trim().slice(0, 20);
+            if (!q)
+                return { ok: false, note: 'sense-needs-q' };
+            pushSense(s, { ch, q, where, strength: i, at: now });
+            // 感官会轻轻推一下身体，但不喧宾夺主
+            if (ch === 'smell')
+                s.body.ghrelin = clamp(s.body.ghrelin + 0.05 * i);
+            if (ch === 'temp' && /凉|冷/.test(q))
+                s.hormones.noradrenaline = clamp(s.hormones.noradrenaline + 0.03 * i);
+            if (ch === 'temp' && /烫|热/.test(q))
+                s.body.pain = clamp(s.body.pain + 0.02 * i);
+            if (ch === 'taste' && /甜/.test(q))
+                s.hormones.dopamine = clamp(s.hormones.dopamine + 0.03 * i);
+            syncAffect(s);
+            return { ok: true, note: 'sense:' + ch };
         }
         case 'climax': {
             const ok = applyClimax(s, now);

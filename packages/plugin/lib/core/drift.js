@@ -3,6 +3,7 @@ import { driftDesire } from './desire.js';
 import { driftMood } from './mood.js';
 import { driftBond, syncCycle } from './bond.js';
 import { syncAffect } from './emotion.js';
+import { SENSE_TTL_MS } from './react.js';
 /** 各激素的回归半衰（小时）：越小回得越快。 */
 const HALF = {
     prolactin: 2.0,
@@ -71,6 +72,8 @@ export function tick(s, now = Date.now()) {
     driftDesire(s, capped, s.hormones.prolactin);
     driftMood(s, capped, now);
     driftBond(s, capped);
+    // 感觉印记自己过期：40 分钟前的「刚才」不能再当刚才说
+    s.senses = (Array.isArray(s.senses) ? s.senses : []).filter((x) => now - x.at < SENSE_TTL_MS);
     syncAffect(s);
     s.meta.lastTickAt = now;
     return capped;

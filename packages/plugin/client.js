@@ -1025,6 +1025,8 @@ window.__ModuleLoader__.load({
       const [canSession, setCanSession] = useState(false);
       const [dshList, setDshList] = useState([]);
       const [selSid, setSelSid] = useState('');
+      // 身体是否接在身上（false = 冻结）
+      const [attached, setAttached] = useState(true);
       const load = useCallback(async () => {
         const r = await jget('/__soma/memory-sources');
         if (r.ok) setData(r);
@@ -1037,7 +1039,16 @@ window.__ModuleLoader__.load({
           if (r.ok) { setConsc(r.current); setCanSession(!!r.canSession); setSelSid((r.current && r.current.sessionId) || ''); }
         });
         jget('/__soma/sessions').then((r) => { if (r.ok) setDshList(r.sessions || []); });
+        jget('/__soma/attach').then((r) => { if (r.ok) setAttached(!!r.attached); });
       }, []);
+      const toggleAttach = async () => {
+        const next = !attached;
+        const r = await api('PUT', '/__soma/attach', { attached: next });
+        if (r.ok) {
+          setAttached(!!r.attached);
+          setMsg(next ? '身体接上了：时间重新开始走' : '身体卸下了：状态冻结，数据原样留着');
+        } else setMsg('切换失败：' + (r.error || '未知错误'));
+      };
       const setMode = async (mode, sessionId) => {
         const sid = sessionId !== undefined ? sessionId : (consc && consc.sessionId) || '';
         if (mode === 'session' && !sid) { setMsg('先在右边选一个 DSH 会话'); return; }
@@ -1158,6 +1169,31 @@ window.__ModuleLoader__.load({
                 ),
             C.mode === 'session' ? h('div', { style: { fontSize: 11, color: 'rgba(255,200,140,0.85)', marginTop: 8, lineHeight: 1.6 } },
               '已接入 —— 内置人设页现在是冷冻状态；「接入」页的 API 不会再用；下面的内部记忆源不影响这个房间。') : null),
+
+          // 接上 / 卸下：身体自己的开关，和「谁在说话」是两件事
+          h('div', {
+            style: {
+              marginTop: 8, padding: '10px 14px', borderRadius: 12,
+              border: attached ? '1px solid rgba(255,255,255,0.10)' : '1px solid rgba(255,200,140,0.55)',
+              background: attached ? 'rgba(10,14,26,0.4)' : 'rgba(255,200,140,0.07)',
+            },
+          },
+            h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+              h('span', { style: { fontSize: 12, fontWeight: 600 } }, '身体'),
+              attached
+                ? h('span', { style: badgeOn }, '接上')
+                : h('span', { style: { fontSize: 10, padding: '1px 6px', borderRadius: 5, background: 'rgba(255,200,140,0.85)', color: '#2a1a05' } }, '已卸下 · 冻结')),
+            h('div', { style: { fontSize: 11, opacity: 0.6, marginTop: 4, marginBottom: 8, lineHeight: 1.6 } },
+              '卸下不是删除：时间停住，激素和刚碰过的东西都留在原地；接上时从冻结点继续，不补算空档。'),
+            h('button', {
+              onClick: toggleAttach,
+              style: {
+                border: 'none', borderRadius: 9, padding: '6px 14px', cursor: 'pointer', fontSize: 12, fontWeight: 600,
+                background: attached ? 'rgba(255,200,140,0.22)' : 'rgba(122,199,176,0.85)',
+                color: attached ? 'rgba(255,220,170,0.95)' : '#08201a',
+              },
+            }, attached ? '卸下' : '接上'),
+          ),
         ),
 
         h('div', { style: { fontSize: 12, opacity: 0.65, lineHeight: 1.6, marginBottom: 14 } }, '内置意识说话时，会从哪套记忆里想起事情。外部记忆（cortex / affection）要先把下面的安全闸打开。'),
@@ -1604,6 +1640,27 @@ window.__ModuleLoader__.load({
                 h('div', null, `性欲：${n ? n.desire.libido.toFixed(2) : '-'} · 升温：${n ? n.desire.heat.toFixed(2) : '-'} · 想被抱：${n ? n.desire.wantTouch.toFixed(2) : '-'}`),
                 h('div', null, `好感 ${n ? Math.round(n.bond.affinity) : '-'} · 亲密 ${n ? (n.bond.intimacy * 100).toFixed(0) : '-'}% · 信任 ${n ? (n.bond.trust * 100).toFixed(0) : '-'}%`),
               ),
+            ),
+            // 「刚才」：她这会儿还带着的触感 —— 身体和生活之间的那道接缝
+            h('div', { style: { fontSize: 12, fontWeight: 600, margin: '10px 0 6px' } }, '刚才还带着的'),
+            (n && n.attached === false)
+              ? h('div', { style: { fontSize: 11, color: 'rgba(255,200,140,0.85)', marginBottom: 6 } }, '身体已卸下 —— 数值冻结在这里，等接上再继续。')
+              : null,
+            h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 10 } },
+              ...((n && Array.isArray(n.senses) ? n.senses : []).slice(-4).map((m, i) => h('div', {
+                key: 's' + i,
+                style: { fontSize: 11, opacity: 0.78, display: 'flex', gap: 8 },
+              },
+                h('span', { style: { opacity: 0.5, width: 40 } }, m.ch),
+                h('span', { style: { flex: 1 } }, `${m.where ? m.where + ' · ' : ''}${m.ch === 'touch'
+                  ? (m.q === 'hug' ? '被搂过' : m.q === 'kiss' ? '被亲过' : '被碰过')
+                  : m.q}`),
+                h('span', { style: { opacity: 0.45 } }, Math.max(0, Math.round((Date.now() - m.at) / 60000)) + ' 分钟前'),
+              ))),
+              (n && n.lastTouch)
+                ? h('div', { style: { fontSize: 11, opacity: 0.78 } },
+                    `触感：${n.lastTouch.where || '皮肤'} · ${n.lastTouch.kind} · ${Math.max(0, Math.round((Date.now() - n.lastTouch.at) / 60000))} 分钟前`)
+                : h('div', { style: { fontSize: 11, opacity: 0.45 } }, '还没碰到什么。用 soma_event type=sense 记一条，它会留一会儿。'),
             ),
             h('div', { style: { fontSize: 12, fontWeight: 600, margin: '10px 0 6px' } }, '激素走势（近 6 小时）'),
             rows.map(([label, v, color]) => h('div', { key: label, style: { display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 } },

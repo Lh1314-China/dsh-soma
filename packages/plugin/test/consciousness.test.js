@@ -216,6 +216,39 @@ test('接入模式下身体只注入那一个会话（同 workspace 的别的会
   assert.equal(miss, '', '同一个 workspace 的别的会话不该收到（身体只跟着接入的那个）');
 });
 
+test('接上/卸下：卸下的身体不再注入，接上恢复（冻结不是删除）', async () => {
+  const token = await csrf();
+  const section = seen.sections[0];
+  const probe = { agent: { session: { header: { id: SID, cwd: '/x' } } } };
+
+  // 前面已经切到 session 模式（SID）：接上时目标会话能读到身体
+  assert.ok(section.text(probe).length > 0, '接上时应该有身体描述');
+
+  const off = await call(route('/__soma/attach'), {
+    method: 'PUT',
+    body: JSON.stringify({ attached: false }),
+    headers: { 'x-soma-csrf': token, 'sec-fetch-site': 'same-origin' },
+  });
+  assert.equal(off.status, 200);
+  assert.equal(json(off).attached, false);
+  assert.equal(section.text(probe), '', '卸下后不该再往提示词里说话');
+
+  const bad = await call(route('/__soma/attach'), {
+    method: 'PUT',
+    body: JSON.stringify({ attached: 'yes' }),
+    headers: { 'x-soma-csrf': token, 'sec-fetch-site': 'same-origin' },
+  });
+  assert.equal(bad.status, 400);
+
+  const back = await call(route('/__soma/attach'), {
+    method: 'PUT',
+    body: JSON.stringify({ attached: true }),
+    headers: { 'x-soma-csrf': token, 'sec-fetch-site': 'same-origin' },
+  });
+  assert.equal(back.status, 200);
+  assert.ok(section.text(probe).length > 0, '接上后应该恢复');
+});
+
 test('旧会话 meta 没有 backend → 按 embedded 算（历史不冒充接入）', () => {
   const meta = store.createConversation('旧会话');
   // 模拟 0.6.x 之前写下的 meta：没有 backend / sessionId（直接覆盖成旧格式）

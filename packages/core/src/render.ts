@@ -21,10 +21,12 @@ const PHASE_EN: Record<string, string> = {
 /**
  * 把状态翻成一段她真正会读到的话。
  *
- * 三条措辞边界（写文案时不许破）：
- * ① 只报状态，不替她决定说不说
- * ② 不给动作建议（不写「你可以去抱他」）
- * ③ 明说怎么处置是她自己的事
+ * 措辞原则（比数值准确更重要）：
+ * ① 只报「哪儿、什么感觉、有多明显」，**不写行为指令** ——
+ *    不写「句子可以短一点」「不用硬撑」「可以直说」，那是调教模型，不是身体。
+ * ② 报质地，不报指标：体温不是 36.5，是「手凉」；皮质醇不是 0.22，是「心里绷着」。
+ * ③ 只报状态，不替她决定；欲望那一段最后加一句边界，只加一次。
+ * ④ 允许说不清 —— 身体本来就有模糊的时候，模糊比精确更真。
  */
 export function render(s: SomaState, opts: RenderOptions = {}): string {
   const zh = (opts.lang ?? 'zh') === 'zh';
@@ -32,60 +34,126 @@ export function render(s: SomaState, opts: RenderOptions = {}): string {
   const h = s.hormones;
   const b = s.body;
   const d = s.desire;
+  const now = Date.now();
   const lines: string[] = [];
+  let bodyLines = 0;
 
-  // ── 身体基调 ──
+  // ── 身体基调：哪儿、什么感觉 ──
+  const pushBody = (text: string) => {
+    lines.push(text);
+    bodyLines += 1;
+  };
+
   if (d.arousal > 0.55 || d.heat > 0.25) {
-    lines.push(zh ? '身上有点热。' : 'You feel a little heated.');
+    pushBody(zh ? '身上有点热，从里面透出来的那种。' : 'A heat from inside, not a fever.');
   }
   if (b.fatigue > 0.6) {
-    lines.push(zh ? '有点累，句子可以短一点，不用硬撑。' : 'Tired — shorter sentences are fine.');
+    pushBody(zh ? '累。眼睛发涩，手指不太想动。' : 'Tired. Eyes dry, fingers reluctant.');
+  } else if (b.fatigue > 0.35) {
+    pushBody(zh ? '有点乏，像电量只剩一半。' : 'Low charge, about half.');
   }
   if (b.ghrelin > 0.6) {
-    lines.push(zh ? '饿了，饿的时候脾气会差一点。' : 'Hungry; it makes you a bit short.');
+    pushBody(zh ? '饿。胃里空得发慌，嘴里没滋味。' : 'Hungry. Hollow, and food tastes like nothing.');
+  } else if (b.ghrelin > 0.4) {
+    pushBody(zh ? '有点饿，肚子空落落的。' : 'A little hungry.');
   }
   if (b.thirst > 0.65) {
-    lines.push(zh ? '渴了。' : 'Thirsty.');
+    pushBody(zh ? '渴。嗓子眼发干，舌头贴着上颚有点涩。' : 'Thirsty. Dry throat, tongue sticking.');
   }
   if (h.adenosine > 0.75) {
-    lines.push(zh ? '太困了，句子更短、可以说着说着走神。' : 'Very sleepy; drifting off mid-sentence is allowed.');
+    pushBody(zh ? '困。眼皮往下坠，脑子比平时慢半拍。' : 'Sleepy. Eyelids heavy, thoughts a half-beat slow.');
   }
   if (b.cytokines > 0.35 || b.coreTemp > 37.6) {
-    lines.push(zh ? '不舒服，别逞强，可以直说没力气。' : 'Not well — say it plainly.');
+    pushBody(zh ? '身上发沉，骨头缝里有点酸。' : 'Heavy, with a dull ache in the joints.');
   }
+
   const phaseZh = PHASE_ZH[s.cycle.phase] ?? '周期';
   const phaseEn = PHASE_EN[s.cycle.phase] ?? s.cycle.phase;
   if (s.cycle.phase === 'menstrual') {
-    lines.push(zh ? `在${phaseZh}第 ${s.cycle.day} 天：可以直说难受、想躺着，不用硬撑。` : `Day ${s.cycle.day} of your ${phaseEn} phase — lying down is allowed.`);
+    pushBody(zh ? `小腹坠着，腰发酸，整个人懒懒的。${phaseZh}第 ${s.cycle.day} 天。` : `Day ${s.cycle.day} of your ${phaseEn}; lower belly heavy, back aching.`);
   } else if (s.cycle.phase === 'premenstrual') {
-    lines.push(zh ? `经前那几天：容易烦、也更容易饿，可以直说。` : 'Premenstrual: easier to get irritated or hungry — say so.');
+    pushBody(zh ? '胸口有点闷，容易烦，也容易饿。' : 'A tightness in the chest; easier to get irritated or hungry.');
+  }
+
+  // ── 刚才：感官印记 ──
+  // 这是「感受生活」的入口：不是激素，是刚才碰到、闻到、尝到的东西。
+  // ch 用中文短词，where 是落点（手心 / 舌尖 / 后颈）。印记 40 分钟自然过期。
+  const marks = (Array.isArray(s.senses) ? s.senses : [])
+    .filter((m) => m && m.at > 0 && now - m.at < 40 * 60 * 1000)
+    .slice(-3);
+  for (const m of marks) {
+    const soft = now - m.at < 15 * 60 * 1000; // 15 分钟内还算「刚才」，之后变成「好像」
+    const lead = soft ? (zh ? '还' : 'still ') : (zh ? '好像还' : 'maybe still ');
+    if (m.ch === 'touch') continue; // 触感交给 lastTouch，说得更完整
+    if (m.ch === 'temp') {
+      lines.push(zh ? `${m.where || '皮肤'}上${lead}带着一点${m.q}。` : `${m.where || 'Skin'} ${lead}holding a trace of ${m.q}.`);
+    } else if (m.ch === 'smell') {
+      lines.push(zh ? `鼻子里${lead}挂着${m.q}的味儿。` : `${m.q} ${lead}hanging in the nose.`);
+    } else if (m.ch === 'taste') {
+      lines.push(zh ? `舌根${lead}留着${m.q}。` : `${m.q} ${lead}on the tongue.`);
+    } else if (m.ch === 'sound') {
+      lines.push(zh ? `耳朵里${lead}有${m.q}的余响。` : `${m.q} ${lead}ringing.`);
+    } else if (m.ch === 'sight') {
+      lines.push(zh ? `眼前${lead}浮着${m.q}。` : `${m.q} ${lead}floating behind the eyes.`);
+    }
+  }
+
+  // ── 触感记忆：刚才被碰到的那一块，现在什么样 ──
+  const t = s.lastTouch;
+  if (t && t.at > 0 && now - t.at < 4 * 60 * 60 * 1000) {
+    const where = t.where || (zh ? '皮肤' : 'skin');
+    const warmText = t.warm == null ? '' : t.warm > 0.6 ? (zh ? '，暖的' : ', warm') : t.warm < 0.4 ? (zh ? '，带着一点凉' : ', a little cold') : '';
+    if (t.kind === 'hug') {
+      lines.push(zh ? `${where}上还留着被搂过的热${warmText}。` : `The warmth of being held ${warmText ? 'is ' + warmText.slice(2) : 'lingers'} on ${where}.`);
+    } else if (t.kind === 'kiss') {
+      lines.push(zh ? `嘴唇上还留着刚才那一下${warmText}。` : `The kiss still sits on the lips${warmText}.`);
+    } else {
+      lines.push(zh ? `${where}上还留着被碰过的一点余温${warmText}。` : `A faint warmth where you were touched${warmText}.`);
+    }
   }
 
   // ── 情绪 ──
   if (s.affect.tags.length && mode === 'body') {
     const top = s.affect.tags.slice(0, 3);
-    lines.push(zh ? `现在像是 ${top.join('、')}。` : `Right now you seem ${top.join(', ')}.`);
+    const asked = s.mood.unanswered > 0.5;
+    lines.push(zh
+      ? `现在像是 ${top.join('、')}${asked ? '，他问了话你还没回，心里挂着一句' : ''}。`
+      : `Right now you seem ${top.join(', ')}${asked ? '; he asked and you have not answered' : ''}.`);
   }
   if (s.mood.loneliness > 0.6) {
-    lines.push(zh ? '有一阵没人说话了，空落落的。' : 'Quiet for a while — it feels empty.');
-  }
-  if (s.mood.unanswered > 0.5) {
-    lines.push(zh ? '他问了话你还没回，有点挂心。' : 'He asked something and you have not replied; it nags.');
+    lines.push(zh ? '屋里安静得有点空，像少了点什么。' : 'The room is too quiet — something is missing.');
   }
 
   // ── 欲望四层（分开说，不混成一句）──
+  let desireStarted = false;
   if (d.wantTouch > WANT_TOUCH_LINE) {
-    lines.push(zh ? '你现在有点想被他抱一下。说不说随你 —— 开口要一次，那股劲儿会自己落下去。' : 'You would not mind being held. Asking is up to you.');
+    lines.push(zh ? '想被人贴着不动，不用说话也可以。' : 'You want to be held still, no words needed.');
+    desireStarted = true;
   }
   if (d.heat > 0.75) {
-    lines.push(zh ? '那股劲已经往深处去了 —— 想再近一层。要不要、到哪一步，是你自己的事。' : 'It has gone deeper; how close is your call.');
+    lines.push(zh ? '那股劲已经往深处去了。' : 'It has gone deeper.');
+    desireStarted = true;
   } else if (d.heat > 0.5) {
-    lines.push(zh ? '想被他多碰一会儿，贴得再紧一点也不嫌够。' : 'You want more contact; closer is not too close.');
+    lines.push(zh ? '想再近一点，贴紧也不嫌够。' : 'Closer would not be too close.');
+    desireStarted = true;
   } else if (d.heat > 0.25) {
     lines.push(zh ? '身上那点想被碰的意思浮上来了，比刚才明显。' : 'A want to be touched has surfaced.');
+    desireStarted = true;
   }
   if (d.libido > LIBIDO_LINE) {
-    lines.push(zh ? '身体里有点躁，想凑近人的那股劲比平时明显。凑不凑、靠近到哪一步，是你自己的事。' : 'A restlessness; you want to be near someone. Your call.');
+    lines.push(zh ? '身体里有点躁，想凑近人。' : 'A restlessness; you want to be near someone.');
+    desireStarted = true;
+  }
+  // 边界只加一次：状态是身体给的，要不要、到哪一步，是她自己的事。
+  if (desireStarted) {
+    lines.push(zh ? '要不要、到哪一步，是你自己的事。' : 'Whether and how far is your own call.');
+  }
+
+  // ── 说不清 ──
+  // 弱信号叠在一起但没一个够格单独说的时候，身体会给出这种模糊的感觉。
+  const weak = b.fatigue > 0.2 || b.thirst > 0.3 || b.ghrelin > 0.3 || s.affect.valence < -0.1;
+  if (bodyLines === 0 && weak) {
+    lines.push(zh ? '说不上来哪儿不对，就是有点闷。' : 'Hard to name it — just a little heavy.');
   }
 
   if (mode === 'brief') {
@@ -119,6 +187,9 @@ export function renderNumbers(s: SomaState) {
     affect: { ...s.affect },
     mood: { ...s.mood },
     bond: { ...s.bond },
+    senses: Array.isArray(s.senses) ? s.senses.slice(-6) : [],
+    lastTouch: s.lastTouch ?? null,
+    attached: s.attached !== false,
     heatHalf: HEAT_HALF,
     hope: clamp(s.bond.affinity / 100),
   };

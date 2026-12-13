@@ -504,7 +504,7 @@ async function runChatJob({ job, sc, sid, text, convId }) {
     // 一次房间发言只喂一次身体；无论回复成败都算发生过
     if (SOMA) {
       try {
-        SOMA.tick(Date.now());
+        tickSoma(Date.now());
         SOMA.react({ type: 'message', text }, Date.now());
         saveState(SOMA);
         pushPoint(SOMA, Date.now());
@@ -512,6 +512,16 @@ async function runChatJob({ job, sc, sid, text, convId }) {
       } catch { /* 身体算挂不该让 job 卡住 */ }
     }
   }
+}
+
+/**
+ * 身体被卸下时不推进时间。
+ *
+ * 「卸下」不是暂停呼吸，是冻结：状态原样留着，解冻时从冻结点继续。
+ * 如果卸下期间还 tick，身体会在没人看着的时候自己老去 —— 那不叫卸下。
+ */
+function tickSoma(now) {
+  if (SOMA && SOMA.state && SOMA.state.attached !== false) SOMA['tick'](now);
 }
 
 function send(res, data, status = 200) {
@@ -644,7 +654,7 @@ export function apply(ctx, config = {}) {
 
   SOMA = loadState();
   SERIES = loadSeries();
-  SOMA.tick(Date.now());
+  tickSoma(Date.now());
   saveState(SOMA);
   seedAssetsOnce();
 
@@ -653,7 +663,7 @@ export function apply(ctx, config = {}) {
     TIMER = setInterval(() => {
       try {
         const now = Date.now();
-        SOMA.tick(now);
+        tickSoma(now);
         pushPoint(SOMA, now);
         saveSeries();
         saveState(SOMA);
@@ -677,6 +687,8 @@ export function apply(ctx, config = {}) {
         text(context) {
           try {
             if (!SOMA) return '';
+            // 卸下的身体不往任何人的提示词里说话
+            if (SOMA.state.attached === false) return '';
             const header = context?.agent?.session?.header ?? {};
             const cwd = header.cwd ?? '';
             // 两条路，满足一条就注入：
@@ -692,7 +704,7 @@ export function apply(ctx, config = {}) {
               }
             }
             if (!hit && !onPurpose) return '';
-            SOMA.tick(Date.now());
+            tickSoma(Date.now());
             const text = SOMA.render({ lang, mode: 'body' });
             return text || '';
           } catch {
@@ -732,7 +744,7 @@ export function apply(ctx, config = {}) {
       output: BRIEF_OUTPUT,
       isConcurrencySafe: () => true,
       async execute() {
-        SOMA.tick(Date.now());
+        tickSoma(Date.now());
         return { ok: true, brief: SOMA.brief(lang), state: SOMA.numbers() };
       },
     },
@@ -743,13 +755,16 @@ export function apply(ctx, config = {}) {
       output: BRIEF_OUTPUT,
       isConcurrencySafe: () => true,
       async execute() {
-        SOMA.tick(Date.now());
+        tickSoma(Date.now());
         return { ok: true, brief: SOMA.render({ lang, mode: 'body' }) };
       },
     },
     {
       name: 'soma_event',
-      description: '结算一个身体事件：touch/hug/kiss/climax/praise/quarrel/reconcile/apology/eat/drink/sleep/wake/activity/away/return。',
+      description: '结算一个身体事件：touch/hug/kiss/climax/praise/quarrel/reconcile/apology/eat/drink/sleep/wake/activity/away/return。'
+        + ' 另有 sense —— 把刚才碰到/闻到/尝到/听到/看到的东西记进身体（ch + q + where）：'
+        + ' ch=touch/temp/smell/taste/sound/sight，q 是质地或描述（凉/烫/软/米饭的香），where 是落点（手心/舌尖/后颈）。'
+        + ' 接触类可以带 where/warm/durMin，记成触感记忆（不是欲望数值）。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -757,6 +772,13 @@ export function apply(ctx, config = {}) {
           type: { type: 'string' },
           intensity: { type: 'number' },
           activity: { type: 'string' },
+          // sense 专用
+          ch: { type: 'string' },
+          q: { type: 'string' },
+          where: { type: 'string' },
+          // 接触专用：温度 0~1（0 凉 / 1 烫）、持续分钟
+          warm: { type: 'number' },
+          durMin: { type: 'number' },
         },
         required: ['type'],
       },
@@ -764,8 +786,17 @@ export function apply(ctx, config = {}) {
       isConcurrencySafe: () => false,
       async execute(input = {}) {
         const now = Date.now();
-        SOMA.tick(now);
-        const r = SOMA.react({ type: input.type, intensity: input.intensity ?? 0.6, activity: input.activity }, now);
+        tickSoma(now);
+        const r = SOMA.react({
+          type: input.type,
+          intensity: input.intensity ?? 0.6,
+          activity: input.activity,
+          ch: input.ch,
+          q: input.q,
+          where: input.where,
+          warm: input.warm,
+          durMin: input.durMin,
+        }, now);
         if (r.ok) {
           saveState(SOMA);
           pushPoint(SOMA, now);
@@ -939,7 +970,7 @@ const mountRoutes = (server) => {
           if (!guardWrite(req, res)) return undefined;
           if (req.method !== 'GET' && req.method !== 'HEAD') return deny(res, 'method not allowed', 405);
           if (!guard(req, res)) return;
-          SOMA.tick(Date.now());
+          tickSoma(Date.now());
           // features 必须跟着 state 一起下发：前端靠它判断「这个 host 支不支持删除」
           return send(res, { ...view(SOMA, config), features: FEATURES });
         },
@@ -956,7 +987,7 @@ const mountRoutes = (server) => {
             const ev = parseEvent(body);
             if (!ev) return deny(res, 'bad event', 400);
             const now = Date.now();
-            SOMA.tick(now);
+            tickSoma(now);
             const r = SOMA.react(ev, now);
             if (r.ok) {
               saveState(SOMA);
@@ -1390,6 +1421,39 @@ const mountRoutes = (server) => {
           } catch (e) { return deny(res, safeMsg(e), 400); }
         },
       }),
+      // ── 接上 / 卸下（身体状态冻结，不是删数据）──
+      server.register({
+        kind: 'exact',
+        path: '/__soma/attach',
+        handler: async (req, res) => {
+          if (!guardWrite(req, res)) return undefined;
+          if (req.method === 'GET' || req.method === 'HEAD') {
+            return send(res, { ok: true, attached: SOMA ? SOMA.state.attached !== false : true });
+          }
+          if (req.method !== 'PUT') return deny(res, 'method not allowed', 405);
+          try {
+            const body = JSON.parse((await readBody(req)) || '{}');
+            if (typeof body.attached !== 'boolean') return deny(res, 'attached 必须是 true / false', 400);
+            if (SOMA) {
+              const now = Date.now();
+              if (body.attached) {
+                // 接上：从冻结点继续，不补算冻结期间的时间（身体没有在没人看着的时候老去）
+                SOMA.state.meta.lastTickAt = now;
+                SOMA.state.attached = true;
+              } else {
+                // 卸下：先把该推的推到现在，再冻结
+                SOMA['tick'](now);
+                SOMA.state.attached = false;
+              }
+              saveState(SOMA);
+              pushPoint(SOMA, now);
+              saveSeries();
+            }
+            return send(res, { ok: true, attached: body.attached });
+          } catch (e) { return deny(res, safeMsg(e), 400); }
+        },
+      }),
+
       // ── 对话意识来源：内置 / 接入 DSH 会话 ──
       server.register({
         kind: 'exact',
@@ -1567,7 +1631,7 @@ const mountRoutes = (server) => {
 
             // 这条互动也喂给身体（情绪池）
             if (SOMA) {
-              SOMA.tick(Date.now());
+              tickSoma(Date.now());
               SOMA.react({ type: 'message', text }, Date.now());
               saveState(SOMA);
               pushPoint(SOMA, Date.now());

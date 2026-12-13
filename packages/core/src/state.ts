@@ -1,4 +1,4 @@
-﻿import type { SomaState, SomaOptions, CyclePhase } from './types.ts';
+import type { SomaState, SomaOptions, CyclePhase } from './types.ts';
 import { clamp, seededRandom } from './util.ts';
 
 export const SCHEMA_VERSION = 1;
@@ -118,6 +118,9 @@ export function defaultState(opts: SomaOptions = {}): SomaState {
       trust: 0.3,
       attachment: 0.2,
     },
+    senses: [],
+    lastTouch: null,
+    attached: true,
     lastClimaxAt: 0,
     climaxN: 0,
   };
@@ -171,6 +174,31 @@ export function normalizeState(raw: Partial<SomaState> | null | undefined, opts:
     out.bond.trust = clamp(raw.bond.trust ?? out.bond.trust);
     out.bond.attachment = clamp(raw.bond.attachment ?? out.bond.attachment);
   }
+  // 感觉印记：旧存档没有这个字段 → 空数组，不报错
+  out.senses = Array.isArray(raw.senses)
+    ? raw.senses
+        .filter((x: any) => x && typeof x.at === 'number')
+        .slice(-6)
+        .map((x: any) => ({
+          ch: typeof x.ch === 'string' ? x.ch.slice(0, 12) : 'touch',
+          q: typeof x.q === 'string' ? x.q.slice(0, 60) : '',
+          where: typeof x.where === 'string' ? x.where.slice(0, 20) : '',
+          strength: clamp(Number(x.strength) || 0),
+          at: Number(x.at) || 0,
+        }))
+    : [];
+  // 触感记忆：形状不对就当没有，不拿半个对象去渲染
+  out.lastTouch = raw.lastTouch && typeof raw.lastTouch === 'object'
+    ? {
+        kind: String(raw.lastTouch.kind || 'touch').slice(0, 20),
+        where: String(raw.lastTouch.where || '').slice(0, 20),
+        warm: typeof raw.lastTouch.warm === 'number' ? clamp(raw.lastTouch.warm) : null,
+        durMin: Math.max(0, Number(raw.lastTouch.durMin) || 0),
+        at: Number(raw.lastTouch.at) || 0,
+      }
+    : null;
+  // 缺字段 = 默认接上（老存档不该变成「卸下」）
+  out.attached = raw.attached !== false;
   out.lastClimaxAt = Number(raw.lastClimaxAt) || 0;
   out.climaxN = Math.max(0, Number(raw.climaxN) || 0);
   return out;

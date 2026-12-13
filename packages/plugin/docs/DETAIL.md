@@ -1,8 +1,12 @@
-﻿# dsh-soma 插件详情
+# dsh-soma 插件详情
 
 ## 它做什么
 
 把 `dsh-soma-core` 算出来的身体状态，翻译成一段话，注入到指定 workspace 的提示词里。另外提供左侧栏面板和数据页。
+
+**说的是质地，不是指标**：不写「体温 36.5 / 皮质醇 0.22」，也不写「句子可以短一点」这类行为指令；写「累。眼睛发涩，手指不太想动」。身体只报它现在什么样，怎么说话是她自己的事。
+
+**它有「刚才」**：碰到凉的、闻到饭香、尝到苦的，都会作为感觉印记留 40 分钟 —— 这是身体和生活之间的接缝。触感另外记一条（谁碰的、哪儿、暖不暖），不是欲望数值。
 
 它**不算数**——算数在 core 里；它也不启动任何服务。
 
@@ -60,6 +64,16 @@ dsh plugin add dsh-soma
 | `soma_state` | 一行状态 + 数值 |
 | `soma_render` | 渲染成一段可读的话 |
 | `soma_event` | 结算事件（touch/hug/kiss/climax/praise/quarrel/reconcile/apology/eat/drink/sleep/wake/activity/away/return） |
+| `soma_event`（`sense`） | 记一条感觉：`ch` 通道（touch/temp/smell/taste/sound/sight）+ `q` 质地（凉/烫/软/米饭的香）+ `where` 落点（手心/舌尖/后颈）。留 40 分钟 |
+| `soma_event`（触感参数） | 接触类可以带 `where`/`warm`（0 凉 ~ 1 烫）/`durMin`，记成触感记忆 |
+
+## 接上 / 卸下
+
+`PUT /__soma/attach { attached: true | false }`
+
+- **卸下 = 冻结，不是删除**：时间停住，激素、感觉、触感都留在原地；解冻从冻结点继续，不补算空档。
+- 卸下期间不往任何提示词里注入（身体不在场，就不该说话）。
+- 数据文件一个字节都不动；想彻底清，删 `~/.dsh/dsh-soma/<profile>/`。
 
 ## HTTP 接口
 
@@ -68,6 +82,10 @@ dsh plugin add dsh-soma
 | `/__soma/state` | GET | 完整状态 + 最近 360 个数据点 |
 | `/__soma/event` | POST | 结算一个事件 |
 | `/__soma/series` | GET | 历史数据（`?n=360`） |
+| `/__soma/attach` | GET / PUT | 接上 / 卸下（冻结）身体 |
+| `/__soma/consciousness` | GET / PUT | 对话意识：embedded（内置）/ session（接入 DSH 会话） |
+| `/__soma/sessions` | GET | 可接入的 DSH 会话列表 |
+| `/__soma/chat-job` | GET | 接入模式下的异步回复（`?id=job-...`） |
 
 ## 立绘 / 壁纸文件放哪
 
