@@ -98,7 +98,7 @@ export function computeEmotionTags(s) {
     return t;
 }
 /** 从标签与激素算 valence / arousal。 */
-export function syncAffect(s) {
+export function syncAffect(s, now = Date.now()) {
     const tags = computeEmotionTags(s);
     const h = s.hormones;
     const pos = ['幸福', '开心', '安心', '满足', '心动', '兴奋', '被需要', '平静', '慵懒'];
@@ -121,8 +121,16 @@ export function syncAffect(s) {
         0.15 * h.cortisol +
         0.20 * (s.desire.arousal + s.desire.heat * 0.5) -
         0.15 * h.melatonin;
-    s.affect.valence = clamp(valence, -1, 1);
-    s.affect.arousal = clamp(arousal);
+    // 身体向情绪对齐：心情新鲜时（2 小时内）它有一个固定权重。
+    // 方向是「心情带着身体走」，不是「激素决定心情」—— 她心情好，身体就该松一点。
+    let v = valence;
+    let a = arousal;
+    if (s.mind && s.mind.at && now - s.mind.at < 2 * 3600 * 1000) {
+        v = v * 0.7 + clamp(s.mind.valence) * 0.3;
+        a = a * 0.8 + clamp(s.mind.arousal) * 0.2;
+    }
+    s.affect.valence = clamp(v, -1, 1);
+    s.affect.arousal = clamp(a);
     const ranked = Object.entries(tags)
         .filter(([, v]) => v > 0.4)
         .sort((a, b) => b[1] - a[1]);

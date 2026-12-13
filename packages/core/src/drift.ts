@@ -43,8 +43,8 @@ function driftHormones(s: SomaState, hours: number, night: number): void {
   h.adenosine = clamp(h.adenosine + hours * 0.06 * (1 - night * 0.6));
 }
 
-/** 生理量：饿、渴、血糖、疲劳。 */
-function driftBody(s: SomaState, hours: number, night: number): void {
+/** 生理量：饿、渴、血糖、疲惫。 */
+function driftBody(s: SomaState, hours: number, night: number, now: number): void {
   const b = s.body;
   // 血糖：3 小时不吃开始掉
   b.glucose = clamp(b.glucose - hours * 0.045);
@@ -54,12 +54,15 @@ function driftBody(s: SomaState, hours: number, night: number): void {
   // 渴
   b.thirst = clamp(b.thirst + hours * 0.03);
   b.osmolality = clamp(0.28 + b.thirst * 0.35);
-  // 疲劳：夜里涨得慢些（因为该睡了），白天正常
-  b.fatigue = clamp(b.fatigue + hours * (0.03 + 0.02 * night));
+  // 疲惫不跟时钟走：干活才累（活动脉冲由插件层在每轮醒来时打）。这里只负责「歇下来会恢复」。
+  const idleMs = now - ((s.activity && s.activity.lastWakeAt) || 0);
+  if (idleMs > 30 * 60 * 1000) {
+    b.fatigue = clamp(b.fatigue - hours * 0.25);
+  }
   // 体温：排卵后微升，夜里略降
   b.coreTemp = 36.5 + 0.15 * clamp((s.hormones.progesterone - 0.3) / 0.5) - 0.1 * night;
-  // 痛经随周期走
-  b.pain = clamp(s.cycle.cramps * 0.6);
+  // 痛经随周期走；周期设定关掉时就不疼（那不是她的生理）
+  b.pain = s.cycle.enabled === false ? 0 : clamp(s.cycle.cramps * 0.6);
   b.cytokines = clamp(approach(b.cytokines, 0, hours, 8));
 }
 
@@ -75,7 +78,7 @@ export function tick(s: SomaState, now: number = Date.now()): number {
 
   syncCycle(s, now);
   driftHormones(s, capped, night);
-  driftBody(s, capped, night);
+  driftBody(s, capped, night, now);
   driftDesire(s, capped, s.hormones.prolactin);
   driftMood(s, capped, now);
   driftBond(s, capped);
@@ -85,7 +88,7 @@ export function tick(s: SomaState, now: number = Date.now()): number {
   syncUrges(s, now);
   // 事件的尾巴：熬夜/经期结束/着凉（会留到第二天）
   syncAftereffects(s, now);
-  syncAffect(s);
+  syncAffect(s, now);
   s.meta.lastTickAt = now;
   return capped;
 }

@@ -50,11 +50,11 @@ function timeOfDayLine(hour, zh) {
  * 笼统的「痛 0.55」不算身体感；「小腹一阵一阵地坠」才算。
  */
 function painLine(s, zh, hasChill) {
-    if (s.cycle.phase === 'menstrual' && s.cycle.cramps > 0.4) {
+    if (s.cycle.enabled !== false && s.cycle.phase === 'menstrual' && s.cycle.cramps > 0.4) {
         const kind = s.cycle.cramps > 0.7 ? '绞' : '坠';
         return zh
-            ? `小腹一阵一阵地${kind}着疼，腰跟着发酸。经期第 ${s.cycle.day} 天。`
-            : `Cramping in waves; the lower back aches with it. Day ${s.cycle.day}.`;
+            ? `小腹一阵一阵地${kind}着疼，腰跟着发酸。经期第 ${s.cycle.day} 天（身体设定，不是你真实的生理）。`
+            : `Cramping in waves; the lower back aches with it. Day ${s.cycle.day} (a body setting, not real physiology).`;
     }
     if (hasChill) {
         return zh ? '喉咙发痒，咽口水有点疼。' : 'Throat tickles; swallowing stings.';
@@ -183,7 +183,17 @@ export function render(s, opts = {}) {
         }
     }
     // ── 情绪 ──
-    if (s.affect.tags.length && mode === 'body') {
+    // 心情新鲜时以心情为准（身体向情绪对齐）；否则用激素推出来的情绪标签。
+    const mindFresh = s.mind && s.mind.at && now - s.mind.at < 2 * 3600 * 1000;
+    if (mindFresh) {
+        const v = s.mind.valence;
+        const word = v > 0.3 ? (zh ? '亮的' : 'bright') : v < -0.2 ? (zh ? '沉的' : 'low') : (zh ? '平的' : 'even');
+        const asked = s.mood.unanswered > 0.5;
+        lines.push(zh
+            ? `心里是${word}（这是心情，不是身体）${asked ? '，他问了话你还没回，心里挂着一句' : ''}。`
+            : `Mood is ${word} (not the body)${asked ? '; a reply is pending' : ''}.`);
+    }
+    else if (s.affect.tags.length && mode === 'body') {
         const top = s.affect.tags.slice(0, 3);
         const asked = s.mood.unanswered > 0.5;
         lines.push(zh

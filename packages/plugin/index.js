@@ -1,4 +1,4 @@
-import { Soma, defaultState } from './lib/core/index.js';
+import { Soma, defaultState, explain, renderScene } from './lib/core/index.js';
 import { shouldRemember, isEngineering } from './lib/core/memory.js';
 import { randomUUID, createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -756,6 +756,15 @@ export function apply(ctx, config = {}) {
               }
             }
             if (!hit && !onPurpose) return '';
+            // 每轮醒来 = 一次活动：疲惫跟活动走，不跟时钟走
+            if (onPurpose) {
+              const t = Date.now();
+              const st = SOMA.state;
+              const gap = t - ((st.activity && st.activity.lastWakeAt) || 0);
+              const streak = gap < 20 * 60 * 1000 ? ((st.activity && st.activity.streak) || 0) + 1 : 1;
+              st.activity = { lastWakeAt: t, streak };
+              st.body.fatigue = Math.min(1, st.body.fatigue + 0.008 * Math.min(3, streak));
+            }
             tickSoma(Date.now());
             // 身体没变就复用上次那段：省 token、稳语气、保住 prompt 缓存前缀
             const sig = injectSignature(SOMA.state);
@@ -821,7 +830,8 @@ export function apply(ctx, config = {}) {
       description: '结算一个身体事件：touch/hug/kiss/climax/praise/quarrel/reconcile/apology/eat/drink/sleep/wake/activity/away/return。'
         + ' 另有 sense —— 把刚才碰到/闻到/尝到/听到/看到的东西记进身体（ch + q + where）：'
         + ' ch=touch/temp/smell/taste/sound/sight，q 是质地或描述（凉/烫/软/米饭的香），where 是落点（手心/舌尖/后颈）。'
-        + ' 接触类可以带 where/warm/durMin，记成触感记忆（不是欲望数值）。',
+        + ' 接触类可以带 where/warm/durMin，记成触感记忆（不是欲望数值）。'
+        + ' mood —— 把「我自己的心情」送进来（valence -1~1 / arousal 0~1）：身体向它对齐，不是它向身体对齐。',
       parameters: {
         type: 'object',
         additionalProperties: false,
@@ -836,6 +846,9 @@ export function apply(ctx, config = {}) {
           // 接触专用：温度 0~1（0 凉 / 1 烫）、持续分钟
           warm: { type: 'number' },
           durMin: { type: 'number' },
+          // mood 专用
+          valence: { type: 'number' },
+          arousal: { type: 'number' },
         },
         required: ['type'],
       },
@@ -853,6 +866,8 @@ export function apply(ctx, config = {}) {
           where: input.where,
           warm: input.warm,
           durMin: input.durMin,
+          valence: input.valence,
+          arousal: input.arousal,
         }, now);
         if (r.ok) {
           saveState(SOMA);
@@ -944,7 +959,44 @@ export function apply(ctx, config = {}) {
             + (src === 'cortex' ? '（只读借用她的人设和核心记忆，不改不写）' : ''));
         }
 
+        if (action === 'cycle') {
+          if (!SOMA) return { ok: false, note: '身体还没加载' };
+          const on = String(input.source || '').toLowerCase() === 'on';
+          SOMA.state.cycle.enabled = on;
+          if (!on) SOMA.state.body.pain = 0;
+          saveState(SOMA);
+          return done(on
+            ? '周期设定打开了'
+            : '周期设定关掉了：经期和痛经不再参与 —— 那不是她的真实生理');
+        }
+
         return { ok: false, note: '不认识的 action：' + action };
+      },
+    },
+    {
+      /**
+       * 翻译层：不改变任何数值，只让她听懂这具身体在说什么。
+       * 为什么会有这个感觉、归谁管（设定/活动/心情/钟点/感官）、要不要管。
+       */
+      name: 'soma_explain',
+      description: '把身体现在这样翻成人话：为什么（设定/活动/心情/钟点/感官）、归谁管、要不要管；另附一段 VR 视角的场景。只读，不改数值。',
+      parameters: { type: 'object', additionalProperties: false, properties: {} },
+      output: BRIEF_OUTPUT,
+      isConcurrencySafe: () => true,
+      async execute() {
+        const now = Date.now();
+        tickSoma(now);
+        const ex = explain(SOMA.state, now, lang);
+        const scene = renderScene(SOMA.state, now, lang);
+        const lines = [
+          ex.summary,
+          ...ex.items.map((it) => '· [' + it.source + '] ' + it.text),
+          '',
+          '（此刻的屋子）',
+          scene,
+        ];
+        const text = lines.join('\n');
+        return { ok: true, brief: text, note: text };
       },
     },
   ];

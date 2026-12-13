@@ -28,6 +28,7 @@ export { computeEmotionTags, AFFECT_WORDS } from './emotion.ts';
 export { computeDensity, CHARGE_HALF } from './mood.ts';
 export { syncUrges, clearUrge, URGE_RULES, URGE_DAILY_MAX } from './urges.ts';
 export { syncAftereffects, activeAftereffects, hasAftereffect, addAftereffect, AFT_TEXT } from './aftereff.ts';
+export { explain, renderScene } from './explain.ts';
 export { render, renderBrief, renderNumbers } from './render.ts';
 export { shouldRemember, buildEntry, isEngineering, InMemoryAdapter } from './memory.ts';
 export type { ReactResult } from './react.ts';

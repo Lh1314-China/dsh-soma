@@ -29,7 +29,7 @@ export function defaultCycle(opts, now) {
         day = 1;
     const phase = phaseForDay(day, len, clamp(Math.round(opts.periodDays ?? 5), 3, 7));
     const t = PHASE_TABLE[phase];
-    return { day, len, phase, cramps: t.cramps };
+    return { day, len, phase, cramps: t.cramps, enabled: true };
 }
 /** 按「第几天 / 周期长 / 经期长」推阶段。 */
 export function phaseForDay(day, len, periodDays) {
@@ -121,6 +121,8 @@ export function defaultState(opts = {}) {
         urgeLog: { day: '', byKey: {} },
         aftereffects: [],
         coldHitAt: [],
+        activity: { lastWakeAt: 0, streak: 0 },
+        mind: { valence: 0, arousal: 0.3, at: 0 },
         attached: true,
         lastClimaxAt: 0,
         climaxN: 0,
@@ -155,6 +157,8 @@ export function normalizeState(raw, opts = {}) {
         out.cycle.len = clamp(Math.round(raw.cycle.len ?? out.cycle.len), 21, 35);
         out.cycle.phase = raw.cycle.phase ?? out.cycle.phase;
         out.cycle.cramps = clamp(raw.cycle.cramps ?? out.cycle.cramps);
+        // 缺字段 = 默认开（老存档不该突然没有周期）
+        out.cycle.enabled = raw.cycle.enabled !== false;
     }
     if (raw.desire)
         for (const k of Object.keys(out.desire)) {
@@ -242,6 +246,16 @@ export function normalizeState(raw, opts = {}) {
         : [];
     // 上一拍的周期阶段（识别「经期刚结束」）
     out.meta.lastPhase = raw.meta && typeof raw.meta.lastPhase === 'string' ? raw.meta.lastPhase : '';
+    // 活动脉冲 / 我的情绪
+    out.activity = {
+        lastWakeAt: Number(raw.activity && raw.activity.lastWakeAt) || 0,
+        streak: Math.max(0, Number(raw.activity && raw.activity.streak) || 0),
+    };
+    out.mind = {
+        valence: clamp(Number(raw.mind && raw.mind.valence) || 0, -1, 1),
+        arousal: clamp(Number(raw.mind && raw.mind.arousal) || 0.3),
+        at: Number(raw.mind && raw.mind.at) || 0,
+    };
     // 缺字段 = 默认接上（老存档不该变成「卸下」）
     out.attached = raw.attached !== false;
     out.lastClimaxAt = Number(raw.lastClimaxAt) || 0;

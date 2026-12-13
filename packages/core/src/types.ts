@@ -49,6 +49,30 @@ export interface Cycle {
   len: number;
   phase: CyclePhase;
   cramps: number;
+  /** 这层设定开不开：关掉就只留「累/饿/困/渴」，不硬塞 cortex 里没有的概念。 */
+  enabled: boolean;
+}
+
+/** 活动的脉冲：插件每轮被唤醒一次就算一次活动（不按分钟空耗）。 */
+export interface ActivityTrace {
+  /** 最近一次活跃（agent 醒来读到身体）的时刻 */
+  lastWakeAt: number;
+  /** 连续活跃轮数（间隔 < 20 分钟算连续） */
+  streak: number;
+}
+
+/**
+ * 我的情绪（由 mood 事件送进来）。
+ *
+ * 方向是「身体向情绪对齐」，不是情绪向身体对齐 ——
+ * 心情好的时候身体该松下来，心里空的时候身体该沉，而不是反过来被一个激素数值牵着走。
+ */
+export interface MindState {
+  /** -1 ~ 1 */
+  valence: number;
+  /** 0 ~ 1 */
+  arousal: number;
+  at: number;
 }
 
 /** 欲望轴（四层，刻意分开）。 */
@@ -199,6 +223,10 @@ export interface SomaState {
   aftereffects: Aftereffect[];
   /** 最近两小时受冷的时刻（着凉要累计够才生成尾巴）。 */
   coldHitAt: number[];
+  /** 活动脉冲：疲惫跟它走，不跟时钟走。 */
+  activity: ActivityTrace;
+  /** 我的情绪：身体向它对齐。 */
+  mind: MindState;
   /** 身体是否接在身上：false = 冻结，tick 不推进，解冻从冻结点继续。 */
   attached: boolean;
   /** 最近一次 climax 时间（仅用于冷却判定）。 */
@@ -212,6 +240,8 @@ export type SomaEvent =
   | { type: 'touch' | 'hug' | 'kiss'; intensity?: number; where?: string; warm?: number; durMin?: number }
   /** 感官印记：喝到烫的、摸到凉的、闻到饭香。 */
   | { type: 'sense'; ch?: 'touch' | 'temp' | 'smell' | 'taste' | 'sound' | 'sight'; q?: string; where?: string; intensity?: number }
+  /** 我的情绪：身体向它对齐（不是它向身体对齐）。 */
+  | { type: 'mood'; valence?: number; arousal?: number }
   | { type: 'climax' }
   | { type: 'praise' | 'quarrel' | 'reconcile' | 'apology' }
   | { type: 'eat' | 'drink' | 'sleep' | 'wake' }

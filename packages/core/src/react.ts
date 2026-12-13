@@ -74,6 +74,18 @@ export function react(s: SomaState, event: SomaEvent, now: number): ReactResult 
       syncAffect(s);
       return { ok: true, note: 'sense:' + ch };
     }
+    // 我的情绪：身体向它对齐（不是它向身体对齐）
+    case 'mood': {
+      const v = clamp(typeof event.valence === 'number' ? event.valence : 0, -1, 1);
+      const a = clamp(typeof event.arousal === 'number' ? event.arousal : 0.3);
+      s.mind = { valence: v, arousal: a, at: now };
+      // 心情会带一点激素：好心情降皮质醇、升内啡肽；低落反之
+      s.hormones.cortisol = clamp(s.hormones.cortisol - 0.03 * v);
+      s.hormones.endorphin = clamp(s.hormones.endorphin + 0.03 * Math.max(0, v));
+      s.hormones.serotonin = clamp(s.hormones.serotonin + 0.02 * v);
+      syncAffect(s, now);
+      return { ok: true, note: 'mood' };
+    }
     case 'climax': {
       const ok = applyClimax(s, now);
       if (ok) applyBond(s, 'intimate', 0.8);
