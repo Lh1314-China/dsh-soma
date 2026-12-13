@@ -279,6 +279,7 @@ export function renderNumbers(s) {
         senses: Array.isArray(s.senses) ? s.senses.slice(-6) : [],
         lastTouch: s.lastTouch ?? null,
         urges: Array.isArray(s.urges) ? s.urges.filter((u) => u.at > 0) : [],
+        urgesEnabled: s.urgesEnabled !== false,
         aftereffects: activeAftereffects(s, Date.now()),
         mind: s.mind ? { ...s.mind } : null,
         activity: s.activity ? { ...s.activity } : null,

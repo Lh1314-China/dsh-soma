@@ -71,6 +71,7 @@ export async function readCortex(limit = 6, opts = {}) {
     db = new DatabaseSync(dbPath, { readOnly: true });
 
     let identity = '';
+    let identityErr = '';
     try {
       const row = db.prepare(
         'SELECT version, content FROM identity_versions ' +
@@ -90,9 +91,13 @@ export async function readCortex(limit = 6, opts = {}) {
         } catch { /* 不是 JSON 就当纯文本用 */ }
         identity = clip(raw, 900);
       }
-    } catch { /* 表结构不认识就当没有 */ }
+    } catch (e) {
+      // 表结构不认识/字段改名 → 记下来，别静默当成「没有内容」（砚 12-13）
+      identityErr = (e && e.message ? e.message : String(e)).slice(0, 160);
+    }
 
     const memories = [];
+    let memErr = '';
     try {
       const rows = db.prepare(
         'SELECT title, summary, content, importance FROM traces ' +
@@ -112,13 +117,20 @@ export async function readCortex(limit = 6, opts = {}) {
           importance: r.importance,
         });
       }
-    } catch { /* 同上 */ }
+    } catch (e) {
+      memErr = (e && e.message ? e.message : String(e)).slice(0, 160);
+    }
 
     db.close();
+    const why = [identityErr, memErr].filter(Boolean).join('；');
     if (!identity && memories.length === 0) {
-      return { ok: false, identity: '', memories: [], scope, note: 'scope「' + scope + '」下没读到人设或记忆' };
+      return {
+        ok: false, identity: '', memories: [], scope,
+        note: why ? '读 cortex 出错：' + why : 'scope「' + scope + '」下没读到人设或记忆',
+      };
     }
-    return { ok: true, identity, memories, note: '', scope };
+    // 部分读到也把错误带出去：别让「一半成功」被当成全好
+    return { ok: true, identity, memories, note: why ? '（部分读取有问题：' + why + '）' : '', scope };
   } catch (e) {
     try { if (db) db.close(); } catch { /* ignore */ }
     return { ok: false, identity: '', memories: [], scope, note: '读 cortex 失败：' + (e && e.message ? e.message : e) };

@@ -7,7 +7,7 @@ import { join, dirname, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mkdirSync, existsSync, readFileSync, writeFileSync, renameSync, readdirSync, statSync, copyFileSync, unlinkSync, lstatSync } from 'node:fs';
 import * as store from './lib/store.js';
-import { readCortex, readAffection } from './lib/external-memory.js';
+import { readCortex, readAffection, detectSources, CORTEX_DB } from './lib/external-memory.js';
 
 export const name = 'dsh-soma';
 export const inject = ['tools', 'systemPrompt'];
@@ -1518,15 +1518,16 @@ const mountRoutes = (server) => {
         handler: async (req, res) => {
           if (!guardWrite(req, res)) return undefined;
           try {
-            const homes = homedir();
-            const cortexDb = join(homes, '.dsh', 'cortex-memory', 'cortex.sqlite');
+            // 检测统一走 external-memory.detectSources()（砚 12-13：这里原来另写一套，还写死了 desktop）
+            const det = detectSources();
             const memFile = store.MEMORY_FILE;
             let builtinCount = 0;
             try {
               if (existsSync(memFile)) builtinCount = readFileSync(memFile, 'utf8').split('\n').filter((l) => l.trim()).length;
             } catch { /* ignore */ }
-            const cortexOk = existsSync(cortexDb);
-            const affectionOk = (() => { try { return existsSync(join(homes, '.dsh', 'profiles', 'desktop', 'node_modules', 'dsh-affection-memory')); } catch { return false; } })();
+            const cortexOk = det.cortex;
+            const affectionOk = det.affection;
+            const cortexDb = CORTEX_DB;
             // canRead 必须和 PUT 的白名单一致（砚 2026-12-02：前端原来写死 false，
             // 后端放行了前端还弹「已阻止」——两边不一致等于开关没作用）
             const enabled = allowedSources();
