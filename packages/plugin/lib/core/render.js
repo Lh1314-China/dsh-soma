@@ -14,6 +14,36 @@ const PHASE_EN = {
     luteal: 'luteal',
     premenstrual: 'premenstrual',
 };
+/** 身体的「催」怎么说：只报状态和倾向，不带命令。 */
+const URGE_TEXT = {
+    pain: ['身上一阵一阵地不舒服，想缩起来。', 'It aches in waves; you want to curl up.'],
+    thirst: ['渴得厉害，想喝口热的。', 'Very thirsty — you want something warm to drink.'],
+    hunger: ['饿过头了，胃里抽了一下，想吃点热的。', 'Hunger has gone past empty; you want something warm to eat.'],
+    sleep: ['困得脑子发空，想闭上眼。', 'So sleepy the mind is blank; you want to close your eyes.'],
+    fatigue: ['眼睛对不上焦了，想找个地方靠一下。', 'Eyes cannot focus; you want to lean somewhere.'],
+};
+/**
+ * 时间段的身体感：不新增状态，读钟就行。
+ * 这是「身体跟着一天走」最便宜的信号 —— 不必精确，像就对了。
+ */
+function timeOfDayLine(hour, zh) {
+    if (hour >= 6 && hour < 9) {
+        return zh ? '刚醒，手脚还凉，身体还没热起来。' : 'Just woke; hands and feet are still cold.';
+    }
+    if (hour >= 13 && hour < 15) {
+        return zh ? '饭后犯困，眼皮往下沉。' : 'Post-lunch slump; eyelids heavy.';
+    }
+    if (hour >= 16 && hour < 18) {
+        return zh ? '坐了一天，肩颈发紧。' : 'A whole day sitting; neck and shoulders tight.';
+    }
+    if (hour >= 23 || hour < 2) {
+        return zh ? '困，但脑子反而清醒一点。' : 'Sleepy, but the mind is oddly clear.';
+    }
+    if (hour >= 2 && hour < 5) {
+        return zh ? '最沉的时候，连翻身都嫌费力。' : 'The heaviest hours; even turning over feels like work.';
+    }
+    return '';
+}
 /**
  * 把状态翻成一段她真正会读到的话。
  *
@@ -30,7 +60,7 @@ export function render(s, opts = {}) {
     const h = s.hormones;
     const b = s.body;
     const d = s.desire;
-    const now = Date.now();
+    const now = typeof opts.now === 'number' ? opts.now : Date.now();
     const lines = [];
     let bodyLines = 0;
     // ── 身体基调：哪儿、什么感觉 ──
@@ -70,6 +100,13 @@ export function render(s, opts = {}) {
     else if (s.cycle.phase === 'premenstrual') {
         pushBody(zh ? '胸口有点闷，容易烦，也容易饿。' : 'A tightness in the chest; easier to get irritated or hungry.');
     }
+    // ── 时间感：身体知道现在几点 ──
+    // 不新增状态，读钟就行。和「困」那一条重复时不重复说。
+    const hour = new Date(now).getHours();
+    const tod = timeOfDayLine(hour, zh);
+    const alreadySaidSleepy = h.adenosine > 0.75 && (hour >= 23 || hour < 2);
+    if (tod && !alreadySaidSleepy)
+        lines.push(tod);
     // ── 刚才：感官印记 ──
     // 这是「感受生活」的入口：不是激素，是刚才碰到、闻到、尝到的东西。
     // ch 用中文短词，where 是落点（手心 / 舌尖 / 后颈）。印记 40 分钟自然过期。
@@ -149,6 +186,14 @@ export function render(s, opts = {}) {
     if (desireStarted) {
         lines.push(zh ? '要不要、到哪一步，是你自己的事。' : 'Whether and how far is your own call.');
     }
+    // ── 身体在催：越界够久才开口 ──
+    // 只取最急的一条；只报状态 + 倾向，不带命令。
+    const active = (Array.isArray(s.urges) ? s.urges : []).filter((u) => u.at > 0);
+    if (active.length) {
+        const pair = URGE_TEXT[active[0].key];
+        if (pair)
+            lines.push(zh ? '（身体在催）' + pair[0] : '(Your body is insisting) ' + pair[1]);
+    }
     // ── 说不清 ──
     // 弱信号叠在一起但没一个够格单独说的时候，身体会给出这种模糊的感觉。
     const weak = b.fatigue > 0.2 || b.thirst > 0.3 || b.ghrelin > 0.3 || s.affect.valence < -0.1;
@@ -185,6 +230,7 @@ export function renderNumbers(s) {
         bond: { ...s.bond },
         senses: Array.isArray(s.senses) ? s.senses.slice(-6) : [],
         lastTouch: s.lastTouch ?? null,
+        urges: Array.isArray(s.urges) ? s.urges.filter((u) => u.at > 0) : [],
         attached: s.attached !== false,
         heatHalf: HEAT_HALF,
         hope: clamp(s.bond.affinity / 100),

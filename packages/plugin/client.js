@@ -1661,6 +1661,10 @@ window.__ModuleLoader__.load({
                 ? h('div', { style: { fontSize: 11, opacity: 0.78 } },
                     `触感：${n.lastTouch.where || '皮肤'} · ${n.lastTouch.kind} · ${Math.max(0, Math.round((Date.now() - n.lastTouch.at) / 60000))} 分钟前`)
                 : h('div', { style: { fontSize: 11, opacity: 0.45 } }, '还没碰到什么。用 soma_event type=sense 记一条，它会留一会儿。'),
+              (n && Array.isArray(n.urges) && n.urges.length)
+                ? h('div', { style: { fontSize: 11, color: 'rgba(255,200,140,0.9)', marginTop: 4 } },
+                    '身体在催：' + ({ thirst: '渴', hunger: '饿', fatigue: '累', sleep: '困', pain: '不舒服' }[n.urges[0].key] || n.urges[0].key))
+                : null,
             ),
             h('div', { style: { fontSize: 12, fontWeight: 600, margin: '10px 0 6px' } }, '激素走势（近 6 小时）'),
             rows.map(([label, v, color]) => h('div', { key: label, style: { display: 'flex', alignItems: 'center', gap: 10, marginBottom: 4 } },

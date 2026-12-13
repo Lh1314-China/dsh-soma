@@ -3,6 +3,7 @@ import { applyTouch, applyClimax, syncDesire } from './desire.js';
 import { applyBond } from './bond.js';
 import { applyMessage } from './mood.js';
 import { syncAffect } from './emotion.js';
+import { clearUrge } from './urges.js';
 /** 一条感觉印记留多久：40 分钟。再长就不叫「刚才」了。 */
 export const SENSE_TTL_MS = 40 * 60 * 1000;
 /** 最多同时留几条：不攒成日志。 */
@@ -101,18 +102,22 @@ export function react(s, event, now) {
             s.body.ghrelin = clamp(s.body.ghrelin - 0.3 * (0.5 + i));
             s.body.insulin = clamp(s.body.insulin + 0.12 * (0.5 + i));
             s.hormones.dopamine = clamp(s.hormones.dopamine + 0.03 * i);
+            clearUrge(s, 'hunger');
             syncAffect(s);
             return { ok: true };
         }
         case 'drink': {
             s.body.thirst = clamp(s.body.thirst - 0.4 * (0.5 + i));
             s.body.osmolality = clamp(0.28 + s.body.thirst * 0.35);
+            clearUrge(s, 'thirst');
             return { ok: true };
         }
         case 'sleep': {
             s.hormones.adenosine = 0;
             s.hormones.melatonin = clamp(0.6);
             s.body.fatigue = clamp(s.body.fatigue - 0.35);
+            clearUrge(s, 'sleep');
+            clearUrge(s, 'fatigue');
             syncAffect(s);
             return { ok: true };
         }
@@ -131,6 +136,8 @@ export function react(s, event, now) {
                     s.hormones.endorphin = clamp(s.hormones.endorphin + 0.05);
                     s.hormones.prolactin = clamp(s.hormones.prolactin + 0.03);
                     s.body.pain = clamp(s.body.pain - 0.05);
+                    clearUrge(s, 'fatigue');
+                    clearUrge(s, 'pain');
                 },
                 shower: () => {
                     s.hormones.noradrenaline = clamp(s.hormones.noradrenaline - 0.03);

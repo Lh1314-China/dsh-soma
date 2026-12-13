@@ -117,6 +117,8 @@ export function defaultState(opts = {}) {
         },
         senses: [],
         lastTouch: null,
+        urges: [],
+        urgeLog: { day: '', byKey: {} },
         attached: true,
         lastClimaxAt: 0,
         climaxN: 0,
@@ -199,6 +201,28 @@ export function normalizeState(raw, opts = {}) {
             at: Number(raw.lastTouch.at) || 0,
         }
         : null;
+    // 身体的「催」：形状不对就丢，不拿半个对象去渲染
+    out.urges = Array.isArray(raw.urges)
+        ? raw.urges
+            .filter((x) => x && typeof x.key === 'string' && typeof x.since === 'number')
+            .slice(0, 8)
+            .map((x) => ({
+            key: String(x.key).slice(0, 12),
+            since: Number(x.since) || 0,
+            at: Number(x.at) || 0,
+            count: Math.max(0, Number(x.count) || 0),
+            day: typeof x.day === 'string' ? x.day.slice(0, 10) : '',
+        }))
+        : [];
+    // 日计数：解决时 urge 会被删，计数必须单独活下来
+    out.urgeLog = raw.urgeLog && typeof raw.urgeLog === 'object'
+        ? {
+            day: typeof raw.urgeLog.day === 'string' ? raw.urgeLog.day.slice(0, 10) : '',
+            byKey: raw.urgeLog.byKey && typeof raw.urgeLog.byKey === 'object'
+                ? { ...raw.urgeLog.byKey }
+                : {},
+        }
+        : { day: '', byKey: {} };
     // 缺字段 = 默认接上（老存档不该变成「卸下」）
     out.attached = raw.attached !== false;
     out.lastClimaxAt = Number(raw.lastClimaxAt) || 0;

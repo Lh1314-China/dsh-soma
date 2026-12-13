@@ -130,6 +130,32 @@ export interface TouchMemory {
   at: number;
 }
 
+/**
+ * 身体的「催」：某个量越界**并持续够久**才生成一条。
+ *
+ * 它存在的理由：没有后果的身体只是仪表。越界要能打断她，但一天封顶三次 ——
+ * 身体会催，不该唠叨。
+ */
+export interface Urge {
+  /** thirst / hunger / fatigue / sleep / pain */
+  key: string;
+  /** 越界从什么时候开始 */
+  since: number;
+  /** 生成时刻；0 = 门槛还没到 */
+  at: number;
+  /** 当天已生成次数（冗余字段，真正的日计数在 UrgeLog） */
+  count: number;
+  /** 上次生成那天的本地日期 YYYY-MM-DD */
+  day: string;
+}
+
+/** 每天催了几次（按 key）。解决时 urge 会被删，计数不能跟着它丢。 */
+export interface UrgeLog {
+  /** 本地日期 YYYY-MM-DD */
+  day: string;
+  byKey: Record<string, number>;
+}
+
 /** 完整状态快照。 */
 export interface SomaState {
   meta: {
@@ -150,6 +176,10 @@ export interface SomaState {
   senses: SensoryMark[];
   /** 最近一次身体接触（触感记忆）。 */
   lastTouch: TouchMemory | null;
+  /** 身体的「催」（越界持续够久才生成，一天封顶）。 */
+  urges: Urge[];
+  /** 每天催了几次 —— 解决时 urge 被删，日计数留在这里。 */
+  urgeLog: UrgeLog;
   /** 身体是否接在身上：false = 冻结，tick 不推进，解冻从冻结点继续。 */
   attached: boolean;
   /** 最近一次 climax 时间（仅用于冷却判定）。 */
@@ -248,4 +278,6 @@ export interface RenderOptions {
   name?: string;
   /** 亲密称呼（可选）。 */
   partner?: string;
+  /** 渲染用的「现在」；不给就 Date.now()。时间感与「刚才」都靠它，测试可注入。 */
+  now?: number;
 }

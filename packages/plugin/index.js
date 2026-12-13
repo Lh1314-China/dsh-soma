@@ -520,8 +520,15 @@ async function runChatJob({ job, sc, sid, text, convId }) {
  * 「卸下」不是暂停呼吸，是冻结：状态原样留着，解冻时从冻结点继续。
  * 如果卸下期间还 tick，身体会在没人看着的时候自己老去 —— 那不叫卸下。
  */
+let URGES_ENABLED = true; // apply 里按 config.urges 覆盖
 function tickSoma(now) {
-  if (SOMA && SOMA.state && SOMA.state.attached !== false) SOMA['tick'](now);
+  if (SOMA && SOMA.state && SOMA.state.attached !== false) {
+    SOMA['tick'](now);
+    // 关掉「催」时把残留清掉：不生成也不留着
+    if (!URGES_ENABLED && Array.isArray(SOMA.state.urges) && SOMA.state.urges.length) {
+      SOMA.state.urges = [];
+    }
+  }
 }
 
 function send(res, data, status = 200) {
@@ -649,6 +656,8 @@ function view(soma, cfg) {
 export function apply(ctx, config = {}) {
   const intervalMs = Math.max(15000, Number(config.intervalMs) || 60000);
   const lang = config.lang === 'en' ? 'en' : 'zh';
+  // 「身体在催」的开关：默认开（越界够久才开口，一天封顶三次）
+  URGES_ENABLED = config.urges !== false;
   const targets = Array.isArray(config.targets) ? config.targets : [];
   const workspaceAllow = Array.isArray(config.workspaceAllow) ? config.workspaceAllow : [];
 

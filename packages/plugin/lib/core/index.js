@@ -9,6 +9,7 @@ export { defaultState, normalizeState, PHASE_TABLE, phaseForDay } from './state.
 export { computeLibido, computeWantTouch, LIBIDO_LINE, WANT_TOUCH_LINE, HEAT_HALF, } from './desire.js';
 export { computeEmotionTags, AFFECT_WORDS } from './emotion.js';
 export { computeDensity, CHARGE_HALF } from './mood.js';
+export { syncUrges, clearUrge, URGE_RULES, URGE_DAILY_MAX } from './urges.js';
 export { render, renderBrief, renderNumbers } from './render.js';
 export { shouldRemember, buildEntry, isEngineering, InMemoryAdapter } from './memory.js';
 /**
